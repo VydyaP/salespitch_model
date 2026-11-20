@@ -1,8 +1,8 @@
 # Prospect Scan
 
-Internal sales-research tool for GND Solutions. Type in a company name and get
-back three things a salesperson can actually use: a source-traceable profile
-(every fact links to where it came from), a gap analysis mapped to GND's
+AI research tool for sales teams. Type in a company name and get back three
+things a salesperson can actually use: a source-traceable profile (every fact
+links to where it came from), a gap analysis mapped to the seller's own
 service lines, and a specific pitch angle.
 
 The core rule behind every design choice here: **no claim without a source.**
@@ -89,7 +89,7 @@ code as a dormant option, not deleted.
 - Live search on the website can research a brand-new company on demand,
   with a scope check (warns if it doesn't look like cold-chain/logistics/
   pharma) and a save/discard review step before anything gets published
-- **The one open item: a real GND salesperson reviewing the reports**
+- **The one open item: a real salesperson reviewing the reports**
   (`eval/scorecard_template.csv`) and confirming the gaps are accurate and
   the pitch is usable. Everything else has been self-validated.
 
