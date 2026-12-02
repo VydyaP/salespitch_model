@@ -1,0 +1,15 @@
+{
+  "records_with_teacher_output": 160,
+  "teacher_json_valid": 160,
+  "teacher_json_validity_rate": 1.0,
+  "examples": {
+    "train": 113,
+    "val": 19,
+    "test": 28
+  },
+  "gold_companies_in_test": 28,
+  "prompt_chars_median": 9990.0,
+  "target_chars_median": 3687.0,
+  "target_chars_max": 5845,
+  "teacher_facts_per_example_median": 11.0
+}

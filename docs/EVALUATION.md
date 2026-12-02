@@ -136,6 +136,51 @@ opinion for each gap without changing the default status or exit code.
 | Snippet found verbatim on page (all segments) | 50 |
 | Snippet word coverage on page ≥ 0.8 | 102 |
 
+## Distillation: gpt-oss-120b → Qwen2.5-1.5B (Phase 4)
+
+Produced by `python finetune/evaluate_finetune.py` from the notebook's predictions
+([`eval/finetune_results.json`](../eval/finetune_results.json)).
+
+**Data.** Tavily search results for 160 companies, with
+gpt-oss-120b's extraction JSON as the target (100% valid).
+Split: 113 train / 19 val / 28 test.
+The test set is the 28 gold-set companies, never trained on.
+
+**Training** (`notebooks/finetune_lora.ipynb`). QLoRA on Tesla T4: 4-bit NF4 base,
+LoRA r=16, alpha=32 on all attention and MLP projections,
+18,464,768 trainable of 1,562,179,072 parameters (1.18%).
+3 epochs, batch 1 × grad-accum 8,
+45 optimizer steps, 48.8 min. Loss is on the answer
+tokens only. Best validation loss 0.2472 (last epoch kept).
+
+| Metric | Base (no training) | Fine-tuned (QLoRA) | Teacher |
+|---|---|---|---|
+| Model | Qwen/Qwen2.5-1.5B-Instruct | Qwen/Qwen2.5-1.5B-Instruct + LoRA adapter | openai/gpt-oss-120b |
+| JSON valid | 96.4% (27/28) | 96.4% (27/28) | 100.0% (28/28) |
+| Field F1 vs teacher (7 profile fields) | 0.593 | 0.741 | 1.000 |
+| Facts extracted | 115 | 251 | 308 |
+| Fact precision vs teacher | 0.322 (37/115) | 0.386 (97/251) | 1.000 (308/308) |
+| Fact recall vs teacher | 0.120 (37/308) | 0.315 (97/308) | 1.000 (308/308) |
+| Fact F1 vs teacher | 0.175 | 0.347 | 1.000 |
+| Source URL is one of the input URLs | 87.0% | 98.0% | 99.7% |
+| Source snippet found verbatim in input | 51.3% | 68.1% | 76.6% |
+| Latency median / p95 | 26.83 s / 48.35 s | 81.37 s / 122.25 s | 6.06 s / 8.33 s |
+| Hardware | Tesla T4 | Tesla T4 | Groq API (hosted), measured from the client during collection |
+
+**How to read it.**
+- "vs teacher" metrics measure imitation of gpt-oss-120b, not truth. The teacher scores 1.0
+  by definition. A predicted fact matches a teacher fact when their claims have token F1 ≥ 0.5
+  (one-to-one). Invalid JSON counts as an empty answer.
+- The grounding rows are not teacher-relative. They check whether each fact's source URL and
+  quoted snippet actually occur in the search results the model was given.
+- Latency is measured on different hardware (a free T4 in 4-bit vs Groq's hosted API).
+  It is context, not a like-for-like speed comparison.
+- The Phase 2 gold labels judge facts from the pipeline's older cached retrievals, not these
+  Tavily inputs, so fact precision against human-style labels is not computed here. Grounding
+  is the substitute.
+- One training run, one seed, 28 test companies. Differences of a few points
+  are within noise.
+
 ## Tokens and latency
 
 Not available: not logged: raw_data/analysis JSON files carry no token or timing fields (logging is added in Phase 5).

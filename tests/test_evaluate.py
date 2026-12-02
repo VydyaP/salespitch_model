@@ -129,3 +129,23 @@ def test_html_to_text_skips_scripts_and_styles():
     html = "<p>Visible</p><script>var hidden=1</script><style>.x{}</style><p>Text &amp; more</p>"
     text = check_sources.html_to_text(html)
     assert "Visible" in text and "Text & more" in text and "hidden" not in text
+
+
+# ---------- Phase 4 section of docs/EVALUATION.md ----------
+
+
+def test_render_finetune_section_uses_the_json_numbers():
+    ft = json.loads((Path(__file__).resolve().parent.parent / "eval" / "finetune_results.json").read_text())
+    md = evaluate.render_finetune(ft)
+    fine = ft["models"]["finetuned"]
+    assert f"{fine['facts_f1']:.3f}" in md
+    assert f"({fine['facts_matched']}/{fine['facts_predicted']})" in md
+    assert f"{ft['models']['base']['field_f1']:.3f}" in md
+    assert md.count("\n| ") == 12  # header + 11 metric rows (the |---| separator excluded)
+
+
+def test_render_markdown_without_finetune_has_no_phase4_section():
+    r = json.loads((Path(__file__).resolve().parent.parent / "eval" / "results.json").read_text())
+    assert "Phase 4" not in evaluate.render_markdown(r)
+    assert "Phase 4" in evaluate.render_markdown(r, json.loads(
+        (Path(__file__).resolve().parent.parent / "eval" / "finetune_results.json").read_text()))

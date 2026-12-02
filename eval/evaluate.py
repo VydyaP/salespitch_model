@@ -8,7 +8,9 @@ Inputs (all committed):
 
 Outputs:
   eval/results.json    every metric, with the counts behind it
-  docs/EVALUATION.md   the same numbers as readable tables
+  docs/EVALUATION.md   the same numbers as readable tables, plus the Phase 4
+                       distillation section from eval/finetune_results.json
+                       (written by finetune/evaluate_finetune.py) when it exists
 
 Metrics:
   fact precision         share of labelled facts that are correct and supported
@@ -50,6 +52,7 @@ import verify  # noqa: E402
 GOLD_DIR = ROOT / "eval" / "gold"
 RESULTS_JSON = ROOT / "eval" / "results.json"
 EVALUATION_MD = ROOT / "docs" / "EVALUATION.md"
+FINETUNE_JSON = ROOT / "eval" / "finetune_results.json"
 
 
 # ---------- small, pure helpers (unit-tested) ----------
@@ -417,7 +420,72 @@ opinion for each gap without changing the default status or exit code.
 """
 
 
-def render_markdown(r: dict) -> str:
+def render_finetune(ft: dict) -> str:
+    """Markdown section for the Phase 4 distillation results (eval/finetune_results.json)."""
+    m, t, d = ft["models"], ft["training"], ft["dataset"]
+    cols = ("base", "finetuned", "teacher")
+
+    def row(label, cell):
+        return f"| {label} | " + " | ".join(cell(m[c]) for c in cols) + " |"
+
+    def lat(x):
+        return f"{x['latency']['median_s']} s / {x['latency']['p95_s']} s"
+
+    table = "\n".join([
+        "| Metric | Base (no training) | Fine-tuned (QLoRA) | Teacher |",
+        "|---|---|---|---|",
+        row("Model", lambda x: x["model"]),
+        row("JSON valid", lambda x: f"{x['json_valid_rate']:.1%} ({x['json_valid']}/{x['examples']})"),
+        row("Field F1 vs teacher (7 profile fields)", lambda x: f"{x['field_f1']:.3f}"),
+        row("Facts extracted", lambda x: str(x["facts_predicted"])),
+        row("Fact precision vs teacher",
+            lambda x: f"{x['facts_precision']:.3f} ({x['facts_matched']}/{x['facts_predicted']})"),
+        row("Fact recall vs teacher",
+            lambda x: f"{x['facts_recall']:.3f} ({x['facts_matched']}/{x['facts_teacher']})"),
+        row("Fact F1 vs teacher", lambda x: f"{x['facts_f1']:.3f}"),
+        row("Source URL is one of the input URLs", lambda x: f"{x['url_grounded_rate']:.1%}"),
+        row("Source snippet found verbatim in input", lambda x: f"{x['snippet_grounded_rate']:.1%}"),
+        row("Latency median / p95", lat),
+        row("Hardware", lambda x: x["hardware"]),
+    ])
+    pct = 100 * t["trainable_params"] / t["total_params"]
+    return f"""## Distillation: gpt-oss-120b → Qwen2.5-1.5B (Phase 4)
+
+Produced by `python finetune/evaluate_finetune.py` from the notebook's predictions
+([`eval/finetune_results.json`](../eval/finetune_results.json)).
+
+**Data.** Tavily search results for {d['records_with_teacher_output']} companies, with
+gpt-oss-120b's extraction JSON as the target ({d['teacher_json_validity_rate']:.0%} valid).
+Split: {d['examples']['train']} train / {d['examples']['val']} val / {d['examples']['test']} test.
+The test set is the {d['gold_companies_in_test']} gold-set companies, never trained on.
+
+**Training** (`notebooks/finetune_lora.ipynb`). QLoRA on {t['gpu']}: 4-bit NF4 base,
+LoRA r={t['lora_r']}, alpha={t['lora_alpha']} on all attention and MLP projections,
+{t['trainable_params']:,} trainable of {t['total_params']:,} parameters ({pct:.2f}%).
+{t['epochs']} epochs, batch {t['batch_size']} × grad-accum {t['grad_accum']},
+{t.get('optimizer_steps', '?')} optimizer steps, {t['train_minutes']} min. Loss is on the answer
+tokens only. Best validation loss {t['best_val_loss']:.4f} (last epoch kept).
+
+{table}
+
+**How to read it.**
+- "vs teacher" metrics measure imitation of gpt-oss-120b, not truth. The teacher scores 1.0
+  by definition. A predicted fact matches a teacher fact when their claims have token F1 ≥ 0.5
+  (one-to-one). Invalid JSON counts as an empty answer.
+- The grounding rows are not teacher-relative. They check whether each fact's source URL and
+  quoted snippet actually occur in the search results the model was given.
+- Latency is measured on different hardware (a free T4 in 4-bit vs Groq's hosted API).
+  It is context, not a like-for-like speed comparison.
+- The Phase 2 gold labels judge facts from the pipeline's older cached retrievals, not these
+  Tavily inputs, so fact precision against human-style labels is not computed here. Grounding
+  is the substitute.
+- One training run, one seed, {ft['test_examples']} test companies. Differences of a few points
+  are within noise.
+
+"""
+
+
+def render_markdown(r: dict, finetune: dict | None = None) -> str:
     f, g, v, fv = r["facts"], r["gaps"], r["verifier_gap_level"], r["verifier_fact_level"]
     sc, ep = r["source_check"], r["error_propagation"]
     fv5, fv3 = fv["flag_below_0.5"], fv["flag_below_0.3"]
@@ -503,7 +571,7 @@ semantic verifier. The positive class is "fact labelled unsupported"
 | Snippet found verbatim on page (all segments) | {sc['snippet_fully_verbatim_on_page']} |
 | Snippet word coverage on page ≥ 0.8 | {sc['snippet_word_coverage_ge_0.8']} |
 
-## Tokens and latency
+{render_finetune(finetune) if finetune else ""}## Tokens and latency
 
 Not available: {r['telemetry']['reason']}.
 
@@ -586,7 +654,8 @@ def main() -> None:
     results = evaluate()
     RESULTS_JSON.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     EVALUATION_MD.parent.mkdir(parents=True, exist_ok=True)
-    EVALUATION_MD.write_text(render_markdown(results), encoding="utf-8")
+    finetune = json.loads(FINETUNE_JSON.read_text(encoding="utf-8")) if FINETUNE_JSON.exists() else None
+    EVALUATION_MD.write_text(render_markdown(results, finetune), encoding="utf-8")
     f, g = results["facts"], results["gaps"]
     print(f"Fact precision: {fmt_prop(f['all'])}")
     print(f"Gap precision:  {fmt_prop(g['real_gap'])}")
