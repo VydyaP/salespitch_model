@@ -1,0 +1,154 @@
+{
+  "gold_set": {
+    "companies": 28,
+    "facts": 158,
+    "gaps": 64
+  },
+  "facts": {
+    "all": {
+      "value": 0.852,
+      "ci95": [
+        0.787,
+        0.9
+      ],
+      "y": 127,
+      "n": 22,
+      "unsure": 9,
+      "unlabelled": 0,
+      "scored": 149
+    },
+    "page_checked": {
+      "value": 0.87,
+      "ci95": [
+        0.799,
+        0.918
+      ],
+      "y": 107,
+      "n": 16,
+      "unsure": 9,
+      "unlabelled": 0,
+      "scored": 123
+    },
+    "snippet_only": {
+      "value": 0.769,
+      "ci95": [
+        0.579,
+        0.89
+      ],
+      "y": 20,
+      "n": 6,
+      "unsure": 0,
+      "unlabelled": 0,
+      "scored": 26
+    },
+    "labelled_by": {
+      "claude-opus-5-5": 158
+    }
+  },
+  "gaps": {
+    "real_gap": {
+      "value": 0.5,
+      "ci95": [
+        0.381,
+        0.619
+      ],
+      "y": 32,
+      "n": 32,
+      "unsure": 0,
+      "unlabelled": 0,
+      "scored": 64
+    },
+    "citation_supported": {
+      "value": 1.0,
+      "ci95": [
+        0.943,
+        1.0
+      ],
+      "y": 64,
+      "n": 0,
+      "unsure": 0,
+      "unlabelled": 0,
+      "scored": 64
+    },
+    "labelled_by": {
+      "claude-opus-5-5": 64
+    }
+  },
+  "verifier_gap_level": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 64,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "agreement": 1.0,
+    "support_positive": 0,
+    "support_total": 64,
+    "status_counts": {
+      "VERIFIED": 64
+    }
+  },
+  "verifier_fact_level": {
+    "flag_below_0.5": {
+      "tp": 9,
+      "fp": 38,
+      "fn": 13,
+      "tn": 89,
+      "precision": 0.191,
+      "recall": 0.409,
+      "f1": 0.261,
+      "agreement": 0.658,
+      "support_positive": 22,
+      "support_total": 149
+    },
+    "flag_below_0.3": {
+      "tp": 2,
+      "fp": 10,
+      "fn": 20,
+      "tn": 117,
+      "precision": 0.167,
+      "recall": 0.091,
+      "f1": 0.118,
+      "agreement": 0.799,
+      "support_positive": 22,
+      "support_total": 149
+    }
+  },
+  "error_propagation": {
+    "gaps_built_on_unsupported_fact": 11,
+    "gaps_total": 64,
+    "gap_ids": [
+      "cold_chain_3pl:G1",
+      "cool_chain_logistics:G1",
+      "cool_chain_logistics:G2",
+      "devi_sea_foods:G2",
+      "hatsun_agro_product:G2",
+      "ini_farms:G1",
+      "snowman_logistics:G1",
+      "vadilal_industries:G1",
+      "vadilal_industries:G2",
+      "venkys_india:G1",
+      "zepto:G1"
+    ]
+  },
+  "source_check": {
+    "facts": 158,
+    "pages_fetched_with_text": 134,
+    "fetch_status_counts": {
+      "ok": 134,
+      "http_429": 2,
+      "http_403": 13,
+      "error:URLError": 4,
+      "pdf_not_parsed": 2,
+      "http_502": 3
+    },
+    "snippet_fully_verbatim_on_page": 50,
+    "snippet_word_coverage_ge_0.8": 102
+  },
+  "telemetry": {
+    "tokens_per_stage": null,
+    "latency_per_stage": null,
+    "reason": "not logged: raw_data/analysis JSON files carry no token or timing fields (logging is added in Phase 5)"
+  }
+}

@@ -8,3 +8,4 @@ rate_limit_state.json
 .venv/
 .pytest_cache/
 .ruff_cache/
+eval/gold/.source_cache/

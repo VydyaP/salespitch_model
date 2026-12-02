@@ -1,5 +1,13 @@
 # Labelling guide: Prospect Scan gold set
 
+> **Status:** every row in `facts.csv` and `gaps.csv` is currently labelled by
+> an LLM (Claude, `claude-opus-5-5`), as recorded in the `labelled_by`
+> column. It followed the rules below, with one addition: each fact's source
+> page was fetched and compared with the snippet by `eval/check_sources.py`
+> (results in `source_check.csv`), and specific details were then searched
+> for in the page text. A human can re-label any row: set `labelled_by` to
+> your name and `eval/evaluate.py` will report the counts per labeller.
+
 You are labelling the pipeline's cached output for 28 companies:
 
 | File | Rows | Fill in |
