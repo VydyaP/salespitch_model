@@ -61,7 +61,6 @@ Needs: pip install flask python-dotenv
 
 import datetime as dt
 import json
-import re
 import subprocess
 import sys
 import urllib.error

@@ -65,7 +65,11 @@ def wait_for_tpm_budget(model_key: str, prompt: str, tpm_limit: int) -> None:
     entries = _prune_window(state.get(key, []), time.time())
 
     used = sum(e["tokens"] for e in entries)
-    if used + estimated > tpm_limit:
+    # Only wait if there is something in the window to age out. With an
+    # empty window, a single call whose estimate alone exceeds the limit
+    # can't be helped by waiting -- proceed and let the API decide, rather
+    # than crash on min() of an empty list (the old behaviour).
+    if entries and used + estimated > tpm_limit:
         # Wait until the oldest entry ages out of the window enough to
         # free up room, rather than a blind fixed delay.
         oldest_ts = min(e["ts"] for e in entries)

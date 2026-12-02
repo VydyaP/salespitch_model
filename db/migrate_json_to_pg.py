@@ -57,7 +57,7 @@ def main() -> None:
                     # yet since load_company_json() requires analysis too.
 
                 company_name = raw.get("company_name", slug)
-                scanned_at = dt.datetime.fromtimestamp(raw_path.stat().st_mtime, tz=dt.timezone.utc)
+                scanned_at = dt.datetime.fromtimestamp(raw_path.stat().st_mtime, tz=dt.UTC)
 
                 cur.execute(
                     """
