@@ -38,20 +38,26 @@ JSON mode from the start (json_object) based on what Mistral needed.
 """
 
 import json
+import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from dotenv import load_dotenv
 
+import telemetry
+
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parent
 PROMPT_PATH = ROOT / "prompts" / "analyze_v1.md"
-RAW_DATA_DIR = ROOT / "raw_data"
-ANALYSIS_DIR = ROOT / "analysis"
+# PROSPECT_DATA_DIR: see retrieve.py.
+DATA_ROOT = Path(os.environ.get("PROSPECT_DATA_DIR", ROOT))
+RAW_DATA_DIR = DATA_ROOT / "raw_data"
+ANALYSIS_DIR = DATA_ROOT / "analysis"
 
 MODEL = "claude-opus-5"
 MAX_TOKENS = 4000
@@ -159,7 +165,7 @@ def call_gemini(prompt: str) -> str:
     return text
 
 
-def call_groq(prompt: str) -> str:
+def call_groq(prompt: str, company: str = "") -> str:
     from groq import Groq
 
     import rate_limiter
@@ -169,13 +175,17 @@ def call_groq(prompt: str) -> str:
     # compound-mini's rate-limit errors report against gpt-oss-120b itself,
     # meaning Stage 1 and Stage 2 draw from the same small 8K TPM pool, not
     # two separate budgets. See rate_limiter.SHARED_GPT_OSS_TPM.
+    wait_start = time.perf_counter()
     rate_limiter.wait_for_tpm_budget(
         rate_limiter.SHARED_GPT_OSS_KEY, prompt, rate_limiter.SHARED_GPT_OSS_TPM
     )
+    start = time.perf_counter()
     response = client.chat.completions.create(
         messages=[{"role": "user", "content": prompt}],
         model=GROQ_MODEL,
     )
+    telemetry.record("analyze", company, time.perf_counter() - start, model=GROQ_MODEL, usage=response.usage,
+                     wait_seconds=start - wait_start, ok=bool((response.choices[0].message.content or "").strip()))
     if response.usage:
         rate_limiter.record_actual_usage(rate_limiter.SHARED_GPT_OSS_KEY, response.usage.total_tokens)
     text = (response.choices[0].message.content or "").strip()
@@ -268,7 +278,7 @@ def main() -> None:
     elif gemini_mode:
         raw_text = call_gemini(prompt)
     elif groq_mode:
-        raw_text = call_groq(prompt)
+        raw_text = call_groq(prompt, company)
     elif mistral_mode:
         raw_text = call_mistral(prompt)
     elif cohere_mode:

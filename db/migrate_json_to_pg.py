@@ -1,15 +1,21 @@
 """One-time import of raw_data/analysis/verification JSON files into Postgres.
 
-Read-only against the source files -- never writes or deletes them. Safe to
-re-run: it wipes and reloads the `scans`/`companies`/`audit_log` tables each
-time (this is a bootstrap script, not an incremental sync).
+Read-only against the source files -- never writes or deletes them. By
+default it wipes and reloads the `scans`/`companies`/`audit_log` tables
+(this is a bootstrap script, not an incremental sync). With --if-empty it
+only imports into an empty database and otherwise does nothing, so it is
+safe to run on every container start (docker-compose.yml does).
+
+Connects to DATABASE_URL (default: local Postgres on localhost).
 
 Usage:
-    python db/migrate_json_to_pg.py
+    python db/migrate_json_to_pg.py [--if-empty]
 """
 
 import datetime as dt
 import json
+import os
+import sys
 from pathlib import Path
 
 import psycopg
@@ -19,7 +25,7 @@ RAW_DATA_DIR = ROOT / "raw_data"
 ANALYSIS_DIR = ROOT / "analysis"
 VERIFICATION_DIR = ROOT / "verification"
 
-DSN = "host=localhost dbname=prospect_scan user=postgres password=postgres"
+DSN = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/prospect_scan")
 
 
 def main() -> None:
@@ -28,6 +34,12 @@ def main() -> None:
 
     with psycopg.connect(DSN, autocommit=False) as conn:
         with conn.cursor() as cur:
+            if "--if-empty" in sys.argv:
+                cur.execute("SELECT count(*) FROM companies;")
+                existing = cur.fetchone()[0]
+                if existing:
+                    print(f"Database already has {existing} companies -- nothing imported (--if-empty).")
+                    return
             # Bootstrap script -- start from a clean slate each run.
             cur.execute("TRUNCATE audit_log, scans, companies RESTART IDENTITY CASCADE;")
 

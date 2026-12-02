@@ -1,112 +1,143 @@
 # Prospect Scan
 
-AI research tool for sales teams. Type in a company name and get back three
-things a salesperson can actually use: a source-traceable profile (every fact
-links to where it came from), a gap analysis mapped to the seller's own
-service lines, and a specific pitch angle.
+[![CI](https://github.com/VydyaP/salespitch_model/actions/workflows/ci.yml/badge.svg)](https://github.com/VydyaP/salespitch_model/actions/workflows/ci.yml)
 
-The core rule behind every design choice here: **no claim without a source.**
-Researching a company (web search) and reasoning about its gaps (judgment)
-are two separate stages that never happen in one AI call — research gets
-cached to disk first, and reasoning only ever runs over that cached, sourced
-data. This is what stops the tool from confidently making things up.
+AI research tool for sales teams. Type a company name and get back three things a
+salesperson can use: a **source-traceable profile** (every fact links to where it
+came from), a **gap analysis** mapped to the seller's service lines, and a specific
+**pitch angle**.
 
-Phase 1 is scoped to cold-chain / logistics / pharma companies only.
+The rule behind every design choice: **no claim without a source.** Research (web
+search) and reasoning (judgment) are separate stages that never share one model call.
+Research is saved first; reasoning only ever runs over that saved, sourced data, and a
+deterministic fact-check traces every gap back to a fact before a human reviews it.
 
----
+Scope: cold-chain, logistics and pharma companies.
 
-## How to run it
+## Results
 
-**The website (recommended way to use this):**
+All numbers are produced by scripts in this repo and committed with their inputs
+(details and confidence intervals in [docs/EVALUATION.md](docs/EVALUATION.md)).
 
+| What | Result | Source |
+|---|---|---|
+| Fact precision (facts correct *and* supported by their cited source) | **85.2%** (127/149; 95% CI 78.7–90.0%) | `eval/results.json` |
+| Gap precision (gaps that are real, relevant gaps) | **50.0%** (32/64; 95% CI 38.1–61.9%) | `eval/results.json` |
+| Gaps whose cited evidence exists in the facts | **64/64** | `eval/results.json` |
+| Unsupported-fact detection, NLI verifier vs word overlap (ROC-AUC) | **0.693** vs 0.622 | `eval/results.json` |
+| Distilled 1.5B model vs base, fact F1 against the 120B teacher | **0.347** vs 0.175 | `eval/finetune_results.json` |
+| Distilled model: cited URLs that exist in its input | **98.0%** (base 87.0%, teacher 99.7%) | `eval/finetune_results.json` |
+| Live pipeline per company (median of 5) | **62.4 s**, 9,278 tokens, $0.0275 at list prices | `eval/results.json` |
+
+The gold set is 28 companies (158 facts, 64 gaps), labelled by an LLM against the fetched
+source pages, not by a human. The gap precision is the honest weak spot.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q[Company name] --> S["Stage 1a: Tavily search<br/>3 angled queries"]
+    S --> X["Stage 1b: fact extraction<br/>gpt-oss-120b on Groq"]
+    X --> R[(raw_data/)]
+    R --> A["Stage 2: gaps + pitch<br/>reasons over saved facts only"]
+    A --> N[(analysis/)]
+    R --> V["Stage 2.5: fact-check<br/>no model; optional NLI"]
+    N --> V
+    V --> F[(verification/)]
+    F --> H{"Human review<br/>Save / Discard"}
+    H --> W[Website + JSON API]
+    R -. history + audit log .-> P[(Postgres)]
+    N -.-> P
+    F -.-> P
+    X -. tokens, latency, cost .-> T[telemetry.jsonl]
+    A -.-> T
 ```
-python server.py
+
+- **Retrieval and reasoning are separate stages**, cached to disk between them, so the
+  reasoning model can't invent sources.
+- **Fact-check** (`verify.py`) traces each gap to its closest supporting fact by word
+  overlap. `--semantic` adds an NLI cross-encoder (DeBERTa-v3); Phase 3 measured it as a
+  better fact-level detector, but it raised false alarms at the gap level, so overlap
+  stays the default.
+- **Storage** (`storage.py`): with `DATABASE_URL` set, the app reads from Postgres and
+  keeps every research run as history plus an audit log; if the database goes away it
+  falls back to the JSON files without failing requests.
+- **Telemetry** (`telemetry.py`): every stage logs tokens, latency, rate-limit wait and a
+  list-price cost estimate.
+- **Distillation** (`finetune/`, `notebooks/`): QLoRA fine-tune of Qwen2.5-1.5B-Instruct
+  on 113 teacher outputs, training 1.18% of the weights in 48.8 minutes on a free T4.
+
+## Run it
+
+**Docker (app + Postgres):**
+
+```bash
+cp .env.example .env        # add GROQ_API_KEY and TAVILY_API_KEY (both free tiers)
+docker compose up --build   # → http://localhost:8000
 ```
 
-Then open **http://localhost:5000**. Keep that terminal window open — closing
-it stops the server. If you see "Connection lost" on the site, the server
-stopped; just run the command again.
+The first start imports the committed corpus into Postgres. Without API keys the app
+still serves the existing companies; only new research needs them.
 
-**If `python` isn't found** (see Known Gotchas below for the real fix), use
-the full path as a workaround:
+**Local (Python 3.12):**
 
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+PORT=8000 python server.py  # → http://localhost:8000 (JSON storage unless DATABASE_URL is set)
 ```
-& "C:\Users\VydyaPandith\AppData\Local\Programs\Python\Python312\python.exe" server.py
-```
 
-**Command-line only, no website:**
+**Command line, one stage at a time:**
 
-```
-python retrieve.py "Company Name" --groq
+```bash
+python retrieve.py "Company Name" --tavily
 python analyze.py "Company Name" --groq
-python verify.py "Company Name"
+python verify.py "Company Name" [--semantic]
 python report.py "Company Name"
 ```
 
----
+**Tests and evaluation:**
 
-## What's in this folder
+```bash
+pip install -r requirements-dev.txt
+ruff check . && pytest                   # Postgres tests also run with TEST_DATABASE_URL set
+python eval/evaluate.py                  # → eval/results.json, docs/EVALUATION.md
+python finetune/evaluate_finetune.py     # → eval/finetune_results.json
+python eval/telemetry_sample.py --n 5    # live run; uses real API quota
+```
 
-| File | What it does |
+CI runs lint, the test suite on Linux, macOS and Windows, the Postgres tests against a
+real database, and a `docker compose` build with a smoke test.
+
+## Repository map
+
+| Path | What it is |
 |---|---|
-| `retrieve.py` | Stage 1 — searches the web for a company, saves sourced facts to `raw_data/` |
-| `analyze.py` | Stage 2 — reasons over those cached facts (no new searching) to find gaps and write a pitch, saves to `analysis/` |
-| `verify.py` | Stage 2.5 — checks every gap actually traces back to a real fact. No AI, just word-matching |
-| `report.py` / `html_report.py` | Turns the JSON into a readable report (terminal or webpage) |
-| `build_site.py` | Builds the plain static version of the whole site (`site/`) |
-| `server.py` | The live website — search, live research, save/discard review, everything interactive |
-| `frontend/` | A newer React-based frontend (built via Lovable), separate tech stack, not yet wired to the real backend |
-| `eval/` | The scorecard workflow for a salesperson to score reports |
-| `prompts/` | The actual prompt text sent to the AI for research and reasoning — edit these, not the Python, to change what gets asked |
-| `raw_data/`, `analysis/`, `verification/` | The real, cached results — one JSON file per company per stage |
+| `retrieve.py`, `analyze.py`, `verify.py` | The pipeline stages (search + extraction, reasoning, fact-check) |
+| `semantic_verify.py` | Optional NLI / embedding verifier (`verify.py --semantic`) |
+| `server.py` | Web app and JSON API: live research, review, save/discard, history |
+| `storage.py`, `db/` | Postgres store with JSON fallback; schema and one-time import |
+| `telemetry.py` | Per-stage token, latency and cost logging |
+| `rate_limiter.py` | Rolling 60-second token budget for Groq's free tier |
+| `eval/` | Gold set, source checker, metrics, verifier comparison, telemetry sample |
+| `finetune/`, `notebooks/` | Distillation: data collection, dataset, QLoRA notebook, evaluation |
+| `prompts/` | Prompt text sent to the models (edit these, not the Python) |
+| `raw_data/`, `analysis/`, `verification/` | Cached results, one JSON file per company per stage |
+| `site/`, `html_report.py`, `build_site.py` | Static report site |
+| `frontend/` | React frontend (separate stack, reads the JSON API) |
 
-## Setup
+## Cost
 
-- **Python 3.12** — needed for everything except the `frontend/` folder
-- **Bun** — only needed if working on `frontend/` (`bun install`, then `bun run dev`)
-- **API keys** go in `.env` (copy `.env.example` and fill in), not typed into
-  the terminal each time. Currently: `GROQ_API_KEY` (free, working),
-  `GEMINI_API_KEY` (free, reasoning-only path works)
-
-## The pipeline, briefly
-
-```
-Company name
-   -> Search the web (Groq, free)         -> raw_data/<slug>.json
-   -> Reason over those facts (Groq/Gemini, free) -> analysis/<slug>.json
-   -> Fact-check every gap (no AI)         -> verification/<slug>.json
-   -> Render as a report                   -> shown on the site
-```
-
-`retrieve.py`/`analyze.py` also support `--gemini` and (for reasoning only)
-`--local` (Ollama). Ollama was tested and rejected for quality — kept in the
-code as a dormant option, not deleted.
-
-## Current status
-
-- **24 companies** researched, all fact-checked clean
-- **$0 spent** — the whole pipeline runs on free API tiers (Groq mainly)
-- Live search on the website can research a brand-new company on demand,
-  with a scope check (warns if it doesn't look like cold-chain/logistics/
-  pharma) and a save/discard review step before anything gets published
-- **The one open item: a real salesperson reviewing the reports**
-  (`eval/scorecard_template.csv`) and confirming the gaps are accurate and
-  the pitch is usable. Everything else has been self-validated.
+$0 spent. Groq (gpt-oss-120b) and Tavily free tiers cover everything; the distillation
+ran on a free Kaggle T4. At published pay-as-you-go prices a research run would cost
+about $0.03 per company, most of it Tavily search credits.
 
 ## Known gotchas
 
-- **`python` / `server.py` "not recognized"**: on this machine, `python` was
-  intercepted by a Windows Store app-alias stub instead of the real
-  install. Fix: Settings -> Apps -> Advanced app settings -> App execution
-  aliases -> turn OFF the toggles for `python.exe` and `python3.exe`. Then
-  **fully close and reopen your terminal** (or sign out/back in if it still
-  doesn't take) — PATH changes don't apply to already-open terminals.
-- **Typing `server.py` alone doesn't work** — it's a script, not an
-  executable; it has to be `python server.py`.
-- **IDE says "file is newer" when saving a prompt file**: this means the
-  file was changed on disk (e.g. by editing through Claude) while it was
-  open in your editor. Don't click "Overwrite" blindly — it pushes your
-  editor's old buffer over the new file and can undo real changes. Close
-  the tab without saving and reopen it instead.
-- **The server needs its terminal to stay open** the whole time you're
-  using the site — it's not a background service.
+- **macOS: port 5000 is taken by AirPlay Receiver.** `localhost:5000` returns 403 from
+  AirPlay, which is why the examples use port 8000 (`PORT` for the local server,
+  `APP_PORT` for Docker).
+- **The Groq free tier allows 8K tokens per minute**, shared by both gpt-oss-120b stages,
+  so a fresh research run spends most of its ~1 minute waiting for the rate limiter
+  (`docs/EVALUATION.md`, Tokens and latency).
+- **The local server runs in the foreground.** Keep its terminal open while using the site.

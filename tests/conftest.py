@@ -8,8 +8,8 @@ Two guarantees for every test in this suite:
    client installs a fake one with ``monkeypatch`` (see ``fake_groq`` /
    ``fake_tavily`` below); anything that slips through fails loudly instead
    of calling a real API.
-2. No writes to the repo. The rate-limiter state file is redirected to a
-   per-test temporary directory.
+2. No writes to the repo. The rate-limiter state file and the telemetry
+   log are redirected to a per-test temporary directory.
 """
 
 import sys
@@ -43,6 +43,7 @@ def isolated_state(tmp_path, monkeypatch):
     import retrieve
 
     state_path = tmp_path / "rate_limit_state.json"
+    monkeypatch.setenv("TELEMETRY_PATH", str(tmp_path / "telemetry.jsonl"))
     monkeypatch.setattr(rate_limiter, "STATE_PATH", state_path)
     monkeypatch.setattr(retrieve, "RATE_LIMIT_STATE_PATH", state_path)
     return state_path

@@ -1,0 +1,19 @@
+# Secrets: passed at runtime via env_file, never baked into the image.
+.env
+
+# Local tooling and caches
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+logs
+rate_limit_state.json
+
+# Not needed by the web app
+frontend
+frontend_tanstack_old
+designs
+notebooks
+finetune
+eval/gold/.source_cache

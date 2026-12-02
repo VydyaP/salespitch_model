@@ -28,8 +28,9 @@ Metrics:
                          compared with.
   error propagation      gaps whose closest supporting fact (per verify.py)
                          was labelled unsupported
-  tokens / latency       reported as not logged: the pipeline does not record
-                         them yet (added in Phase 5)
+  tokens / latency       per-stage summary of eval/telemetry/sample.jsonl, a live
+                         run of the pipeline on fresh companies
+                         (eval/telemetry_sample.py; logging in telemetry.py)
 
 Proportions come with a Wilson 95% confidence interval because the sample
 sizes are small.
@@ -47,12 +48,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import telemetry as telemetry_log  # noqa: E402
 import verify  # noqa: E402
 
 GOLD_DIR = ROOT / "eval" / "gold"
 RESULTS_JSON = ROOT / "eval" / "results.json"
 EVALUATION_MD = ROOT / "docs" / "EVALUATION.md"
 FINETUNE_JSON = ROOT / "eval" / "finetune_results.json"
+TELEMETRY_SAMPLE = ROOT / "eval" / "telemetry" / "sample.jsonl"
 
 
 # ---------- small, pure helpers (unit-tested) ----------
@@ -287,9 +290,62 @@ def source_check_summary(rows: list[dict]) -> dict:
     }
 
 
-def telemetry() -> dict:
-    reason = "not logged: raw_data/analysis JSON files carry no token or timing fields (logging is added in Phase 5)"
-    return {"tokens_per_stage": None, "latency_per_stage": None, "reason": reason}
+def telemetry(path: Path = TELEMETRY_SAMPLE) -> dict:
+    """Per-stage tokens/latency/cost from a live sample run. The cached corpus
+    predates logging, so only the sample has these numbers."""
+    entries = telemetry_log.read(path)
+    if not entries:
+        return {"source": None, "reason": "no telemetry sample: run python eval/telemetry_sample.py"}
+    prices = json.loads(json.dumps(telemetry_log.PRICES))  # tuples -> lists, as stored in results.json
+    return {"source": path.relative_to(ROOT).as_posix(), "prices": prices,
+            **telemetry_log.summarise(entries)}
+
+
+def render_telemetry(t: dict) -> str:
+    """Markdown for the Tokens and latency section."""
+    if not t.get("source"):
+        return f"Not available: {t['reason']}."
+    labels = [("retrieve.search", "Stage 1a: Tavily search (3 queries)"),
+              ("retrieve.extract", "Stage 1b: fact extraction (gpt-oss-120b)"),
+              ("analyze", "Stage 2: gap analysis + pitch (gpt-oss-120b)"),
+              ("verify", "Stage 2.5: fact-check (no model)"),
+              (telemetry_log.TOTAL_STAGE, "End to end, wall clock")]
+
+    def cell(v, fmt):
+        return "–" if v is None else fmt.format(v)
+
+    def seconds(v):
+        return "–" if v is None else ("< 0.01 s" if v < 0.01 else f"{v:.2f} s")
+
+    rows = []
+    for stage, label in labels:
+        st = t["stages"].get(stage)
+        if st is None:
+            continue
+        cost = None if stage == telemetry_log.TOTAL_STAGE else st["median_est_cost_usd"]  # summed per company below
+        rows.append(f"| {label} | {st['ok']}/{st['runs']} | {seconds(st['median_seconds'])} | "
+                    f"{cell(st['median_wait_seconds'], '{:.1f} s')} | {cell(st['median_total_tokens'], '{:,.0f}')} | "
+                    f"{cell(cost, '${:.4f}')} |")
+    price_in, price_out = t["prices"]["openai/gpt-oss-120b"]
+    pc = t["per_company_median"]
+    return f"""Measured by `python eval/telemetry_sample.py`: the live pipeline (the same scripts the
+web app runs) on {t['companies']} fresh companies, logged per stage by `telemetry.py`
+([`{t['source']}`](../{t['source']})). Values are medians over the companies.
+
+| Stage | OK | Model/API time | Rate-limit wait | Tokens | Est. cost |
+|---|---|---|---|---|---|
+{chr(10).join(rows)}
+
+**Per company (median):** {pc['seconds']:.1f} s end to end, {pc['total_tokens']:,.0f} Groq tokens,
+${pc['est_cost_usd']:.4f} at list prices. Actual spend is $0 (free tiers).
+
+- Cost uses published pay-as-you-go prices (`telemetry.PRICES`, with sources):
+  gpt-oss-120b ${price_in:.2f}/M input and ${price_out:.2f}/M output tokens,
+  Tavily ${t['prices']['tavily:search']:.3f} per search credit.
+- "Model/API time" excludes rate-limiter waits. The Groq free tier allows 8K tokens per
+  minute, shared by both gpt-oss-120b stages, so most of the end-to-end time is waiting.
+- The cached corpus in `raw_data/` predates this logging, so these numbers come from the
+  sample run only."""
 
 
 # ---------- report ----------
@@ -573,7 +629,7 @@ semantic verifier. The positive class is "fact labelled unsupported"
 
 {render_finetune(finetune) if finetune else ""}## Tokens and latency
 
-Not available: {r['telemetry']['reason']}.
+{render_telemetry(r['telemetry'])}
 
 ## Limitations
 

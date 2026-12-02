@@ -183,7 +183,28 @@ tokens only. Best validation loss 0.2472 (last epoch kept).
 
 ## Tokens and latency
 
-Not available: not logged: raw_data/analysis JSON files carry no token or timing fields (logging is added in Phase 5).
+Measured by `python eval/telemetry_sample.py`: the live pipeline (the same scripts the
+web app runs) on 5 fresh companies, logged per stage by `telemetry.py`
+([`eval/telemetry/sample.jsonl`](../eval/telemetry/sample.jsonl)). Values are medians over the companies.
+
+| Stage | OK | Model/API time | Rate-limit wait | Tokens | Est. cost |
+|---|---|---|---|---|---|
+| Stage 1a: Tavily search (3 queries) | 5/5 | 5.87 s | – | – | $0.0240 |
+| Stage 1b: fact extraction (gpt-oss-120b) | 5/5 | 7.96 s | 0.0 s | 5,513 | $0.0022 |
+| Stage 2: gap analysis + pitch (gpt-oss-120b) | 5/5 | 2.74 s | 42.9 s | 3,211 | $0.0010 |
+| Stage 2.5: fact-check (no model) | 5/5 | < 0.01 s | – | – | $0.0000 |
+| End to end, wall clock | 5/5 | 62.41 s | – | – | – |
+
+**Per company (median):** 62.4 s end to end, 9,278 Groq tokens,
+$0.0275 at list prices. Actual spend is $0 (free tiers).
+
+- Cost uses published pay-as-you-go prices (`telemetry.PRICES`, with sources):
+  gpt-oss-120b $0.15/M input and $0.60/M output tokens,
+  Tavily $0.008 per search credit.
+- "Model/API time" excludes rate-limiter waits. The Groq free tier allows 8K tokens per
+  minute, shared by both gpt-oss-120b stages, so most of the end-to-end time is waiting.
+- The cached corpus in `raw_data/` predates this logging, so these numbers come from the
+  sample run only.
 
 ## Limitations
 

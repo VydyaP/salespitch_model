@@ -107,7 +107,7 @@ def run_cli(monkeypatch, reply: str, *args: str) -> list:
     Returns the prompts the fake received."""
     prompts: list[str] = []
 
-    def fake_call(prompt: str) -> str:
+    def fake_call(prompt: str, company: str = "") -> str:
         prompts.append(prompt)
         return reply
 
