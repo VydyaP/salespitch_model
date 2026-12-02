@@ -297,7 +297,7 @@ def telemetry(path: Path = TELEMETRY_SAMPLE) -> dict:
     if not entries:
         return {"source": None, "reason": "no telemetry sample: run python eval/telemetry_sample.py"}
     prices = json.loads(json.dumps(telemetry_log.PRICES))  # tuples -> lists, as stored in results.json
-    return {"source": str(path.relative_to(ROOT)), "prices": prices,
+    return {"source": path.relative_to(ROOT).as_posix(), "prices": prices,
             **telemetry_log.summarise(entries)}
 
 
