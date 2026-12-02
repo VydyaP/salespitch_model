@@ -32,7 +32,10 @@ RAW_DATA_DIR = ROOT / "raw_data"
 ANALYSIS_DIR = ROOT / "analysis"
 GOLD_DIR = Path(__file__).resolve().parent / "gold"
 
-FACT_FIELDS = ["fact_id", "company", "claim", "source_snippet", "source_url", "supported", "labelled_by", "notes"]
+FACT_FIELDS = [
+    "fact_id", "company", "claim", "source_snippet", "source_url",
+    "supported", "error_source", "labelled_by", "notes",
+]
 GAP_FIELDS = [
     "gap_id", "company", "title", "detail", "gnd_service", "based_on",
     "citation_supported", "real_gap", "labelled_by", "notes",
@@ -62,6 +65,7 @@ def fact_rows(slug: str, raw: dict) -> list[dict]:
             "source_snippet": f.get("source_snippet", ""),
             "source_url": f.get("source_url", ""),
             "supported": "",
+            "error_source": "",
             "labelled_by": "",
             "notes": "",
         }

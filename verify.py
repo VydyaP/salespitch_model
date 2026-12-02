@@ -116,6 +116,19 @@ def verify_company(raw: dict, analysis: dict) -> dict:
     }
 
 
+def add_semantic_results(verification: dict, raw: dict, analysis: dict) -> None:
+    """Opt-in (--semantic): attach an NLI-based second opinion to each gap
+    result under a "semantic" key, and check every fact's claim against its
+    own snippet under "semantic_fact_checks". Never changes the word-overlap
+    status or the exit code. Needs requirements-semantic.txt installed."""
+    import semantic_verify
+
+    facts = raw.get("facts", [])
+    for result, gap in zip(verification["results"], analysis.get("gaps", []), strict=True):
+        result["semantic"] = semantic_verify.verify_gap_semantic(gap, facts)
+    verification["semantic_fact_checks"] = [semantic_verify.verify_fact_semantic(f) for f in facts]
+
+
 def print_report(verification: dict) -> None:
     name = verification["company_name"]
     counts = verification["summary"]
@@ -124,9 +137,19 @@ def print_report(verification: dict) -> None:
         f"{verification['gaps_checked']} gaps checked -- "
         f"{counts['VERIFIED']} verified, {counts['WEAK']} weak, {counts['UNVERIFIED']} unverified"
     )
+    fact_checks = verification.get("semantic_fact_checks")
+    if fact_checks is not None:
+        weak = [c for c in fact_checks if not c["nli_supported"]]
+        print(f"Semantic fact check: {len(fact_checks) - len(weak)}/{len(fact_checks)} facts entailed by their snippet")
+        for c in weak:
+            print(f"    [?] snippet may not support (entailment {c['nli_entailment']}): {c['claim'][:110]}")
     for r in verification["results"]:
         icon = {"VERIFIED": "OK", "WEAK": "?!", "UNVERIFIED": "XX"}[r["status"]]
         print(f"\n[{icon}] [{r['status']}] {r['title']} (overlap: {r['overlap_score']})")
+        if "semantic" in r:
+            sem = r["semantic"]
+            verdict = "supported" if sem["nli_supported"] else "NOT supported"
+            print(f"    Semantic (NLI): {verdict} (entailment {sem['nli_entailment']})")
         if r["status"] != "VERIFIED":
             print(f"    Closest fact (match {r['closest_fact_score']}): {r['closest_fact_claim']}")
             if r["unmatched_words"]:
@@ -134,11 +157,14 @@ def print_report(verification: dict) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        print('Usage: python verify.py "<company name>"')
+    args = sys.argv[1:]
+    semantic = "--semantic" in args
+    args = [a for a in args if a != "--semantic"]
+    if len(args) != 1:
+        print('Usage: python verify.py "<company name>" [--semantic]')
         sys.exit(1)
 
-    company = sys.argv[1]
+    company = args[0]
     slug = slugify(company)
     raw_path = RAW_DATA_DIR / f"{slug}.json"
     analysis_path = ANALYSIS_DIR / f"{slug}.json"
@@ -158,6 +184,8 @@ def main() -> None:
     analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
 
     verification = verify_company(raw, analysis)
+    if semantic:
+        add_semantic_results(verification, raw, analysis)
     print_report(verification)
 
     VERIFICATION_DIR.mkdir(parents=True, exist_ok=True)

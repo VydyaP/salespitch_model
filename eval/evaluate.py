@@ -112,6 +112,61 @@ def slug_of(row_id: str) -> str:
     return row_id.split(":")[0]
 
 
+def roc_auc(positive: list[bool], risk: list[float]) -> float | None:
+    """P(random positive ranks above random negative); ties count half."""
+    pos = [r for r, p in zip(risk, positive, strict=True) if p]
+    neg = [r for r, p in zip(risk, positive, strict=True) if not p]
+    if not pos or not neg:
+        return None
+    wins = sum((a > b) + 0.5 * (a == b) for a in pos for b in neg)
+    return round(wins / (len(pos) * len(neg)), 3)
+
+
+def average_precision(positive: list[bool], risk: list[float]) -> float | None:
+    """Mean precision at each positive, ranking by risk (highest first).
+    Tied scores are ranked together (precision taken after the whole tie)."""
+    total_pos = sum(positive)
+    if not total_pos:
+        return None
+    pairs = sorted(zip(risk, positive, strict=True), key=lambda x: -x[0])
+    ap, seen, hits, i = 0.0, 0, 0, 0
+    while i < len(pairs):
+        j = i
+        while j < len(pairs) and pairs[j][0] == pairs[i][0]:
+            j += 1
+        group_hits = sum(p for _, p in pairs[i:j])
+        seen, hits = seen + (j - i), hits + group_hits
+        ap += group_hits * hits / seen
+        i = j
+    return round(ap / total_pos, 3)
+
+
+def best_f1_threshold(positive: list[bool], support: list[float]) -> float:
+    """Support-score cut-off (flag when score < t) that maximises F1."""
+    candidates = sorted(set(support)) + [max(support) + 1e-9]
+    best_t, best_f1 = candidates[0], -1.0
+    for t in candidates:
+        f1 = binary_metrics(positive, [s < t for s in support])["f1"] or 0.0
+        if f1 > best_f1:
+            best_t, best_f1 = t, f1
+    return best_t
+
+
+def cross_validated_flags(ids: list[str], positive: list[bool], support: list[float], folds: int = 5) -> list[bool]:
+    """Pick the threshold on 4 folds, apply it to the 5th. Folds are by
+    company (sorted slug index mod `folds`) so no company is in both."""
+    slugs = sorted({slug_of(i) for i in ids})
+    fold_of = {slug: n % folds for n, slug in enumerate(slugs)}
+    flags = [False] * len(ids)
+    for k in range(folds):
+        train = [n for n, i in enumerate(ids) if fold_of[slug_of(i)] != k]
+        test = [n for n, i in enumerate(ids) if fold_of[slug_of(i)] == k]
+        t = best_f1_threshold([positive[n] for n in train], [support[n] for n in train])
+        for n in test:
+            flags[n] = support[n] < t
+    return flags
+
+
 # ---------- metric sections ----------
 
 
@@ -159,6 +214,44 @@ def fact_level_verifier(facts: list[dict], thresholds=(verify.VERIFIED_THRESHOLD
     return {
         f"flag_below_{t}": binary_metrics(gold, [s < t for s in scores]) for t in thresholds
     }
+
+
+SCORER_LABELS = {
+    "overlap": "Word overlap (verify.py, default)",
+    "embed_cos": "Embedding cosine (all-MiniLM-L6-v2)",
+    "nli_whole": "NLI xsmall, whole claim (nli-deberta-v3-xsmall)",
+    "nli_min_sentence": "NLI xsmall, weakest sentence of claim",
+    "nli_base_whole": "NLI base, whole claim (nli-deberta-v3-base)",
+    "nli_base_min_sentence": "NLI base, weakest sentence of claim",
+}
+FIXED_THRESHOLDS = {"overlap": [0.5, 0.3], "nli_whole": [0.5], "nli_min_sentence": [0.5],
+                    "nli_base_whole": [0.5], "nli_base_min_sentence": [0.5]}
+
+
+def verifier_comparison(scores: list[dict], timing: dict | None) -> dict:
+    """Compare verifiers at catching unsupported facts (label n), using the
+    saved per-fact scores from eval/score_verifiers.py."""
+    ids = [r["fact_id"] for r in scores]
+    positive = [r["supported"] == "n" for r in scores]
+    out = {"facts": len(scores), "unsupported": sum(positive), "scorers": {}}
+    for name in SCORER_LABELS:
+        support = [float(r[name]) for r in scores]
+        risk = [-s for s in support]
+        entry = {
+            "roc_auc": roc_auc(positive, risk),
+            "average_precision": average_precision(positive, risk),
+            "fixed_threshold": {
+                str(t): binary_metrics(positive, [s < t for s in support]) for t in FIXED_THRESHOLDS.get(name, [])
+            },
+            "cv5_by_company": binary_metrics(positive, cross_validated_flags(ids, positive, support)),
+        }
+        if timing:
+            entry["per_fact_ms"] = timing["per_fact_ms"][name]
+        out["scorers"][name] = entry
+    out["positive_rate_baseline_ap"] = round(sum(positive) / len(positive), 3) if positive else None
+    if timing:
+        out["timing"] = {k: timing[k] for k in ("hardware", "model_load_s", "models")}
+    return out
 
 
 def error_propagation(facts: list[dict], gaps: list[dict], raw_dir: Path) -> dict:
@@ -214,6 +307,114 @@ def fmt_verifier_row(label: str, m: dict) -> str:
     """One markdown table row: label | precision | recall | F1 | confusion counts."""
     counts = f"{m['tp']} / {m['fp']} / {m['fn']} / {m['tn']}"
     return f"| {label} | {fmt_pct(m['precision'])} | {fmt_pct(m['recall'])} | {fmt_pct(m['f1'])} | {counts} |"
+
+
+def fmt_num(value) -> str:
+    return "n/a" if value is None else f"{value:.3f}"
+
+
+def fmt_prf(m: dict | None) -> str:
+    if not m:
+        return "–"
+    return f"{fmt_pct(m['precision'])} / {fmt_pct(m['recall'])} / {fmt_pct(m['f1'])}"
+
+
+def render_comparison_table(c: dict) -> str:
+    """Markdown table: one row per verifier."""
+    lines = [
+        "| Verifier | ROC-AUC | Avg precision | P / R / F1 at fixed cut-off | P / R / F1, CV cut-off | ms per fact |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name, label in SCORER_LABELS.items():
+        e = c["scorers"][name]
+        fixed = e["fixed_threshold"]
+        fixed_txt = "; ".join(f"<{t}: {fmt_prf(m)}" for t, m in fixed.items()) or "no a-priori cut-off"
+        ms = e.get("per_fact_ms", {}).get("median")
+        lines.append(
+            f"| {label} | {fmt_num(e['roc_auc'])} | {fmt_num(e['average_precision'])} | {fixed_txt} | "
+            f"{fmt_prf(e['cv5_by_company'])} | {'n/a' if ms is None else ms} |"
+        )
+    return "\n".join(lines)
+
+
+def render_comparison(vc: dict | None) -> str:
+    if vc is None:
+        return "Not run yet: `python eval/score_verifiers.py` writes the scores this section needs.\n"
+    full, det = vc["all_labelled_facts"], vc["snippet_detectable"]
+    t = full.get("timing", {})
+    full_desc, det_desc = (
+        f"{c['facts']} facts, {c['unsupported']} unsupported; random AP = {c['positive_rate_baseline_ap']}"
+        for c in (full, det)
+    )
+    loads = ", ".join(f"{k} {v}s" for k, v in t.get("model_load_s", {}).items())
+    ov, nb = det["scorers"]["overlap"], det["scorers"]["nli_base_min_sentence"]
+    conclusion = (
+        f"**Conclusion.** On the facts a snippet-only verifier can judge, the best semantic verifier "
+        f"(NLI base, weakest sentence) ranks unsupported claims above supported ones better than word overlap: "
+        f"ROC-AUC {fmt_num(nb['roc_auc'])} vs {fmt_num(ov['roc_auc'])}, average precision "
+        f"{fmt_num(nb['average_precision'])} vs {fmt_num(ov['average_precision'])}. Precision stays low at every "
+        f"cut-off tested (CV: {fmt_pct(nb['cv5_by_company']['precision'])}), so it's a reviewer aid that points at "
+        f"facts worth a second look, not an automatic filter."
+    )
+    gl = vc.get("gap_level")
+    if gl:
+        conclusion += (
+            f" At the gap level, gap citations are near-verbatim quotes of facts, and the NLI check raised "
+            f"{gl['nli_base_citation']['fp']} false alarms on gaps whose citations are all supported, against "
+            f"{gl['overlap']['fp']} for word overlap. That's why word overlap stays the default verifier."
+        )
+    gl_desc = "not run" if not gl else (
+        f"{gl['overlap']['tp'] + gl['overlap']['fp'] + gl['overlap']['fn'] + gl['overlap']['tn']} gaps, "
+        f"{gl['overlap']['tp'] + gl['overlap']['fn']} with an unsupported citation"
+    )
+    gl_table = "" if not gl else "\n".join([
+        "| Verifier | Gaps flagged | False alarms | False-alarm rate | Recall |",
+        "|---|---|---|---|---|",
+        *(f"| {label} | {gl[k]['flagged']} | {gl[k]['fp']} | {fmt_pct(gl[k]['false_alarm_rate'])} | "
+          f"{fmt_pct(gl[k]['recall'])} |"
+          for k, label in (("overlap", "Word overlap (flag = WEAK/UNVERIFIED)"),
+                           ("nli_base_citation", "NLI base, every citation part entailed (flag < 0.5)"))),
+    ])
+    return f"""Each verifier scores how well a fact's `source_snippet` supports its `claim`. The
+positive class is "fact labelled unsupported". Scores come from
+`eval/score_verifiers.py` (saved in `eval/gold/verifier_scores.csv`), and the metrics
+are computed here.
+
+- **ROC-AUC and average precision** need no threshold. A random scorer gets ROC-AUC
+  0.5, and average precision equal to the positive rate.
+- **Fixed cut-offs** were chosen in advance, not tuned: 0.5 and 0.3 are verify.py's
+  thresholds, and 0.5 for NLI means "entailment more likely than not".
+- **CV cut-off:** the F1-maximising threshold is picked on 4 folds and applied to the
+  5th. Folds are split by company, so no company appears in both.
+- **ms per fact** is the median wall-clock time on CPU ({t.get('hardware', 'n/a')}),
+  one fact at a time, after a warm-up. Model load times: {loads or 'n/a'}.
+
+### All labelled facts ({full_desc})
+
+{render_comparison_table(full)}
+
+### Errors a snippet-only verifier can see ({det_desc})
+
+{vc['excluded_snippet_vs_page_errors']} unsupported facts are excluded here because their
+snippet already contains the wrong detail (`error_source = snippet_vs_page` in
+`facts.csv`). No verifier that reads only the snippet can catch those. The
+`error_source` tag was added by the same LLM labeller after the first comparison run;
+both tables are reported.
+
+{render_comparison_table(det)}
+
+### Gap level: the `verify.py --semantic` citation check ({gl_desc})
+
+{gl_table}
+
+{conclusion}
+
+**Models tried, all reported above:** all-MiniLM-L6-v2 (embeddings),
+nli-deberta-v3-xsmall, and nli-deberta-v3-base. "Weakest sentence" splits a claim into
+sentence-like parts and keeps the lowest entailment score. Word overlap stays the
+pipeline's default. `python verify.py "<company>" --semantic` adds an NLI second
+opinion for each gap without changing the default status or exit code.
+"""
 
 
 def render_markdown(r: dict) -> str:
@@ -289,6 +490,9 @@ semantic verifier. The positive class is "fact labelled unsupported"
 {fmt_verifier_row('0.5 (VERIFIED threshold)', fv5)}
 {fmt_verifier_row('0.3 (WEAK threshold)', fv3)}
 
+## Semantic verifiers vs word overlap (Phase 3)
+
+{render_comparison(r.get('verifier_comparison'))}
 ## Source check (deterministic, `eval/check_sources.py`)
 
 | | Count |
@@ -333,6 +537,48 @@ def evaluate(gold_dir: Path = GOLD_DIR, root: Path = ROOT) -> dict:
         "error_propagation": error_propagation(facts, gaps, root / "raw_data"),
         "source_check": source_check_summary(read_csv(gold_dir / "source_check.csv")),
         "telemetry": telemetry(),
+        "verifier_comparison": load_comparison(gold_dir),
+    }
+
+
+def gap_level_comparison(gap_scores: list[dict], verification_dir: Path, timing: dict | None) -> dict:
+    """Word overlap (as deployed) vs the --semantic NLI citation check on every
+    labelled gap. A flag on a gap whose citation is labelled supported is a
+    false alarm."""
+    gaps = [{"gap_id": r["gap_id"], "citation_supported": r["citation_supported"]} for r in gap_scores]
+    overlap = gap_verifier_agreement(gaps, verification_dir)
+    labelled = [r for r in gap_scores if r["citation_supported"] in ("y", "n")]
+    nli = binary_metrics([r["citation_supported"] == "n" for r in labelled],
+                         [float(r["nli_base_citation"]) < 0.5 for r in labelled])
+    out = {}
+    for name, m in (("overlap", overlap), ("nli_base_citation", nli)):
+        negatives = m["fp"] + m["tn"]
+        out[name] = {**{k: m[k] for k in ("tp", "fp", "fn", "tn", "precision", "recall")},
+                     "flagged": m["tp"] + m["fp"],
+                     "false_alarm_rate": round(m["fp"] / negatives, 3) if negatives else None}
+    if timing and "per_gap_ms_semantic_citation_check" in timing:
+        out["nli_base_citation"]["per_gap_ms"] = timing["per_gap_ms_semantic_citation_check"]
+    return out
+
+
+def load_comparison(gold_dir: Path) -> dict | None:
+    """Verifier comparison from saved scores; None if score_verifiers.py hasn't run."""
+    scores_path = gold_dir / "verifier_scores.csv"
+    if not scores_path.exists():
+        return None
+    timing_path = gold_dir / "verifier_timing.json"
+    timing = json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else None
+    scores = read_csv(scores_path)
+    # Errors that already sit in the snippet (snippet doesn't match the page)
+    # are invisible to any verifier that only reads the snippet.
+    hidden = {f["fact_id"] for f in read_csv(gold_dir / "facts.csv") if f.get("error_source") == "snippet_vs_page"}
+    gap_path = gold_dir / "gap_semantic_scores.csv"
+    return {
+        "gap_level": gap_level_comparison(read_csv(gap_path), gold_dir.parent.parent / "verification", timing)
+        if gap_path.exists() else None,
+        "all_labelled_facts": verifier_comparison(scores, timing),
+        "snippet_detectable": verifier_comparison([r for r in scores if r["fact_id"] not in hidden], timing),
+        "excluded_snippet_vs_page_errors": len(hidden),
     }
 
 

@@ -1,0 +1,47 @@
+{
+  "facts_scored": 149,
+  "hardware": "arm64 CPU, Darwin (no GPU)",
+  "models": {
+    "embed_cos": "sentence-transformers/all-MiniLM-L6-v2",
+    "nli_whole": "cross-encoder/nli-deberta-v3-xsmall",
+    "nli_min_sentence": "cross-encoder/nli-deberta-v3-xsmall",
+    "nli_base_whole": "cross-encoder/nli-deberta-v3-base",
+    "nli_base_min_sentence": "cross-encoder/nli-deberta-v3-base"
+  },
+  "model_load_s": {
+    "embed_cos": 3.53,
+    "nli": 1.67,
+    "nli_base": 1.58
+  },
+  "per_fact_ms": {
+    "overlap": {
+      "median": 0.02,
+      "p95": 0.03
+    },
+    "embed_cos": {
+      "median": 13.02,
+      "p95": 16.8
+    },
+    "nli_whole": {
+      "median": 26.02,
+      "p95": 37.59
+    },
+    "nli_min_sentence": {
+      "median": 26.77,
+      "p95": 48.32
+    },
+    "nli_base_whole": {
+      "median": 71.91,
+      "p95": 102.37
+    },
+    "nli_base_min_sentence": {
+      "median": 71.09,
+      "p95": 125.07
+    }
+  },
+  "per_gap_ms_semantic_citation_check": {
+    "median": 502.58,
+    "p95": 1217.91
+  },
+  "note": "model_load_s includes reading cached weights from disk (first-ever run also downloads them)"
+}
