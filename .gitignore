@@ -5,3 +5,9 @@ __pycache__/
 Thumbs.db
 .DS_Store
 rate_limit_state.json
+.venv/
+.pytest_cache/
+.ruff_cache/
+eval/gold/.source_cache/
+finetune/logs/
+finetune/results/lora_adapter.zip

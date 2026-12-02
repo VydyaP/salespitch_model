@@ -1,0 +1,219 @@
+{
+  "test_examples": 28,
+  "models": {
+    "teacher": {
+      "model": "openai/gpt-oss-120b",
+      "examples": 28,
+      "json_valid": 28,
+      "json_valid_rate": 1.0,
+      "field_f1": 1.0,
+      "facts_predicted": 308,
+      "facts_teacher": 308,
+      "facts_matched": 308,
+      "facts_precision": 1.0,
+      "facts_recall": 1.0,
+      "facts_f1": 1.0,
+      "url_grounded_rate": 0.997,
+      "snippet_grounded_rate": 0.766,
+      "latency": {
+        "median_s": 6.06,
+        "p95_s": 8.33
+      },
+      "latency_basis": "API call only (excludes rate-limiter waits), over every collected record that has teacher_api_seconds; the per-example cost doesn't depend on the split",
+      "hardware": "Groq API (hosted), measured from the client during collection"
+    },
+    "base": {
+      "model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "examples": 28,
+      "json_valid": 27,
+      "json_valid_rate": 0.964,
+      "field_f1": 0.593,
+      "facts_predicted": 115,
+      "facts_teacher": 308,
+      "facts_matched": 37,
+      "facts_precision": 0.322,
+      "facts_recall": 0.12,
+      "facts_f1": 0.175,
+      "url_grounded_rate": 0.87,
+      "snippet_grounded_rate": 0.513,
+      "latency": {
+        "median_s": 26.83,
+        "p95_s": 48.35
+      },
+      "hardware": "Tesla T4"
+    },
+    "finetuned": {
+      "model": "Qwen/Qwen2.5-1.5B-Instruct + LoRA adapter",
+      "examples": 28,
+      "json_valid": 27,
+      "json_valid_rate": 0.964,
+      "field_f1": 0.741,
+      "facts_predicted": 251,
+      "facts_teacher": 308,
+      "facts_matched": 97,
+      "facts_precision": 0.386,
+      "facts_recall": 0.315,
+      "facts_f1": 0.347,
+      "url_grounded_rate": 0.98,
+      "snippet_grounded_rate": 0.681,
+      "latency": {
+        "median_s": 81.37,
+        "p95_s": 122.25
+      },
+      "hardware": "Tesla T4"
+    }
+  },
+  "training": {
+    "max_len": 4096,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "lora_targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ],
+    "learning_rate": 0.0002,
+    "epochs": 3,
+    "batch_size": 1,
+    "grad_accum": 8,
+    "warmup_ratio": 0.05,
+    "max_new_tokens": 1536,
+    "seed": 42,
+    "gpu": "Tesla T4",
+    "n_gpu": 1,
+    "optimizer_steps": 45,
+    "planned_steps": 45,
+    "train_minutes": 48.8,
+    "train_examples": 113,
+    "val_examples": 19,
+    "test_examples": 28,
+    "trainable_params": 18464768,
+    "total_params": 1562179072,
+    "best_val_loss": 0.24722260236740112,
+    "log_history": [
+      {
+        "loss": 0.39273829460144044,
+        "grad_norm": 0.2102990448474884,
+        "learning_rate": 0.00019893433680751103,
+        "epoch": 0.35398230088495575,
+        "step": 5
+      },
+      {
+        "loss": 0.2924031257629395,
+        "grad_norm": 0.21019823849201202,
+        "learning_rate": 0.00018720494081438078,
+        "epoch": 0.7079646017699115,
+        "step": 10
+      },
+      {
+        "loss": 0.25572192668914795,
+        "grad_norm": 0.455713152885437,
+        "learning_rate": 0.00016396730215588915,
+        "epoch": 1.0,
+        "step": 15
+      },
+      {
+        "eval_loss": 0.26945266127586365,
+        "eval_runtime": 46.9791,
+        "eval_samples_per_second": 0.404,
+        "eval_steps_per_second": 0.404,
+        "epoch": 1.0,
+        "step": 15
+      },
+      {
+        "loss": 0.22763667106628419,
+        "grad_norm": 0.1927841752767563,
+        "learning_rate": 0.00013228804047714463,
+        "epoch": 1.3539823008849559,
+        "step": 20
+      },
+      {
+        "loss": 0.21588654518127443,
+        "grad_norm": 0.17808866500854492,
+        "learning_rate": 9.63477976942341e-05,
+        "epoch": 1.7079646017699115,
+        "step": 25
+      },
+      {
+        "loss": 0.2215336322784424,
+        "grad_norm": 0.47584012150764465,
+        "learning_rate": 6.0889527950984416e-05,
+        "epoch": 2.0,
+        "step": 30
+      },
+      {
+        "eval_loss": 0.24864479899406433,
+        "eval_runtime": 46.9427,
+        "eval_samples_per_second": 0.405,
+        "eval_steps_per_second": 0.405,
+        "epoch": 2.0,
+        "step": 30
+      },
+      {
+        "loss": 0.19350408315658568,
+        "grad_norm": 0.18849056959152222,
+        "learning_rate": 3.059258047793661e-05,
+        "epoch": 2.353982300884956,
+        "step": 35
+      },
+      {
+        "loss": 0.20115869045257567,
+        "grad_norm": 0.17988140881061554,
+        "learning_rate": 9.455176250685338e-06,
+        "epoch": 2.7079646017699117,
+        "step": 40
+      },
+      {
+        "loss": 0.18634527921676636,
+        "grad_norm": 0.4501177966594696,
+        "learning_rate": 2.667716336448356e-07,
+        "epoch": 3.0,
+        "step": 45
+      },
+      {
+        "eval_loss": 0.24722260236740112,
+        "eval_runtime": 47.146,
+        "eval_samples_per_second": 0.403,
+        "eval_steps_per_second": 0.403,
+        "epoch": 3.0,
+        "step": 45
+      },
+      {
+        "train_runtime": 2925.6891,
+        "train_samples_per_second": 0.116,
+        "train_steps_per_second": 0.015,
+        "total_flos": 9520183594579968.0,
+        "train_loss": 0.2429920276006063,
+        "epoch": 3.0,
+        "step": 45
+      }
+    ],
+    "versions": {
+      "torch": "2.11.0+cu130",
+      "transformers": "5.20.2",
+      "peft": "0.21.2",
+      "bitsandbytes": "0.50.2",
+      "python": "3.13.16"
+    }
+  },
+  "dataset": {
+    "records_with_teacher_output": 160,
+    "teacher_json_valid": 160,
+    "teacher_json_validity_rate": 1.0,
+    "examples": {
+      "train": 113,
+      "val": 19,
+      "test": 28
+    },
+    "gold_companies_in_test": 28,
+    "prompt_chars_median": 9990.0,
+    "target_chars_median": 3687.0,
+    "target_chars_max": 5845,
+    "teacher_facts_per_example_median": 11.0
+  }
+}

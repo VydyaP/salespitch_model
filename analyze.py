@@ -240,7 +240,10 @@ def main() -> None:
     args = [a for a in args if a not in ("--local", "--gemini", "--groq", "--mistral", "--cohere", "--force")]
 
     if len(args) != 1:
-        print('Usage: python analyze.py "<company name>" [--local | --gemini | --groq | --mistral | --cohere] [--force]')
+        print(
+            'Usage: python analyze.py "<company name>" '
+            "[--local | --gemini | --groq | --mistral | --cohere] [--force]"
+        )
         sys.exit(1)
 
     company = args[0]

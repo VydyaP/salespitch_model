@@ -79,7 +79,7 @@ def run_factcheck(company: str, slug: str) -> str:
     Non-fatal if verify.py itself fails -- factcheck is a bonus signal, not
     a gate; a failure here shouldn't block the report from being generated.
     """
-    result = run_stage("verify.py", company)
+    run_stage("verify.py", company)
     verification_path = VERIFICATION_DIR / f"{slug}.json"
     if not verification_path.exists():
         return "factcheck did not run"

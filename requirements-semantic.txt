@@ -1,0 +1,6 @@
+# Optional: semantic verifier (semantic_verify.py, verify.py --semantic,
+# eval/score_verifiers.py). CPU-only; models download free from Hugging Face.
+# On Linux, install CPU-only torch first to avoid a large CUDA download:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers==6.3.0
+torch==2.15.0

@@ -1,0 +1,232 @@
+# Companies for distillation data collection (finetune/collect.py).
+# One per line; '#' starts a comment. Order matters: a run that stops early
+# (free-tier limits) still has the earlier companies.
+
+# --- The 28 gold-set companies (names chosen so slugs match raw_data/) ---
+Blue Dart Express
+Burris Logistics
+Cold Chain 3PL
+Coldrush Logistics
+Cool Chain Logistics
+CWT Limited
+Devi Sea Foods
+Dr Lal PathLabs
+Frigorifico Allana
+Frostbite Cold Storage Solutions
+Gubba Cold Storage
+Hatsun Agro Product
+INI Farms
+Interstate Cold Storage
+Karras Cold Logistics
+Lactalis India
+Medanta
+Medanta Labs
+Preferred Freezer Services
+Radhakrishna Foodland
+RSA Cold Chain
+Safe and Secure Logistics
+Snowman Logistics
+TCI Cold Chain Solutions
+Vadilal Industries
+Venkys India
+Zepto
+Zomato Hyperpure
+
+# --- India: cold chain, logistics, warehousing ---
+Coldstar Logistics
+ColdEX Logistics
+Celcius Logistics
+Crystal Group Cold Chain
+Coldman Logistics
+Kool-ex Cold Chain
+Gati Kausar
+Ice Make Refrigeration
+Fresh and Healthy Enterprises
+Stellar Value Chain Solutions
+TCI Express
+Transport Corporation of India
+Delhivery
+Mahindra Logistics
+Allcargo Logistics
+VRL Logistics
+Safexpress
+DTDC Express
+Ecom Express
+Shadowfax Technologies
+Xpressbees
+BlackBuck
+Container Corporation of India
+Gateway Distriparks
+Navkar Corporation
+Western Carriers India
+Om Logistics
+Pristine Logistics
+Ninjacart
+WayCool Foods
+DeHaat
+# --- India: dairy, food, meat, seafood, quick commerce ---
+Heritage Foods
+Mother Dairy
+Parag Milk Foods
+Dodla Dairy
+Milky Mist Dairy
+Country Delight
+Amul
+Prabhat Dairy
+Licious
+FreshToHome
+Suguna Foods
+Godrej Agrovet
+IFB Agro Industries
+Avanti Feeds
+Apex Frozen Foods
+Coastal Corporation
+The Waterbase Limited
+Havmor Ice Cream
+Kwality Walls India
+Cream Bell
+Haldirams
+Mrs Bectors Food Specialities
+Jubilant FoodWorks
+Westlife Foodworld
+Devyani International
+Blinkit
+Swiggy Instamart
+BigBasket
+JioMart
+Avenue Supermarts
+# --- India: pharma, diagnostics, hospitals, pharmacy ---
+Sun Pharmaceutical Industries
+Cipla
+Dr Reddys Laboratories
+Lupin Limited
+Aurobindo Pharma
+Zydus Lifesciences
+Biocon Biologics
+Serum Institute of India
+Bharat Biotech
+Glenmark Pharmaceuticals
+Torrent Pharmaceuticals
+Alkem Laboratories
+Mankind Pharma
+Intas Pharmaceuticals
+Apollo Pharmacy
+MedPlus Health Services
+PharmEasy
+Tata 1mg
+Metropolis Healthcare
+Thyrocare Technologies
+Agilus Diagnostics
+Apollo Hospitals
+Fortis Healthcare
+Max Healthcare
+Manipal Hospitals
+Narayana Health
+# --- Global cold storage and refrigerated logistics ---
+Americold Realty Trust
+Lineage Logistics
+United States Cold Storage
+NewCold
+Nichirei Logistics Group
+Kloosterboer
+Constellation Cold Logistics
+VersaCold Logistics Services
+Emergent Cold LatAm
+Congebec
+Henningsen Cold Storage
+Hanson Logistics
+RLS Logistics
+Conestoga Cold Storage
+Frialsa Frigorificos
+Arcadia Cold
+Vertical Cold Storage
+MTC Logistics
+Confederation Freezers
+Seafrigo
+STEF Group
+Swire Cold Chain Logistics
+Scotts Refrigerated Logistics
+Oxford Cold Storage
+Polar Speed
+# --- Global logistics and 3PL ---
+Kuehne+Nagel
+DHL Supply Chain
+DB Schenker
+CEVA Logistics
+DSV
+Expeditors International
+C.H. Robinson
+XPO Logistics
+GXO Logistics
+Ryder System
+Penske Logistics
+J.B. Hunt Transport
+Werner Enterprises
+C.R. England
+KLLM Transport Services
+Stevens Transport
+Marten Transport
+Kenco Logistics
+Agility Logistics
+Aramex
+Al-Futtaim Logistics
+Hala Supply Chain Services
+GAC Group
+YCH Group
+Kerry Logistics Network
+SCGJWD Logistics
+Toll Group
+Linfox
+# --- Global life-sciences / pharma cold chain specialists ---
+World Courier
+Cryoport
+Marken
+Biocair
+QuickSTAT
+Envirotainer
+Sonoco ThermoSafe
+Peli BioThermal
+Cold Chain Technologies
+va-Q-tec
+Softbox Systems
+Sofrigam
+Tower Cold Chain
+CSafe Global
+# --- Pharma distribution ---
+McKesson Corporation
+Cencora
+Cardinal Health
+Owens and Minor
+Zuellig Pharma
+DKSH
+Alliance Healthcare
+PHOENIX Group
+Movianto
+# --- Global dairy, food, grocery ---
+Arla Foods
+FrieslandCampina
+Fonterra
+Lactalis Group
+Danone
+Ocado Group
+HelloFresh
+Instacart
+Picnic Technologies
+Sysco
+US Foods
+Performance Food Group
+Gordon Food Service
+Bidcorp
+Metro AG
+Almarai
+Agthia Group
+Savola Group
+Americana Restaurants
+BRF S.A.
+JBS
+Tyson Foods
+Pilgrims Pride
+Thai Union Group
+Charoen Pokphand Foods
+Mowi
+Lerøy Seafood Group

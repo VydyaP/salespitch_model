@@ -1,0 +1,8 @@
+# Dev/test tooling. Tests stub every LLM/search SDK (see tests/conftest.py),
+# so the only runtime dependency they need is python-dotenv, which
+# retrieve.py and analyze.py import at module level.
+pytest==9.2.0
+ruff==0.17.6
+python-dotenv==1.2.4
+certifi==2026.11.20  # eval/check_sources.py: CA bundle for HTTPS
+numpy==2.5.5  # tests/test_semantic_verify.py fakes model outputs as arrays

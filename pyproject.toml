@@ -1,0 +1,20 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["frontend", "frontend_tanstack_old", "site", "designs"]
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import sorting, bugbear, pyupgrade
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff.lint.per-file-ignores]
+# Long lines are inline HTML/CSS template strings; wrapping them hurts readability.
+"html_report.py" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["analyze", "retrieve", "verify", "rate_limiter", "report", "html_report", "server", "conftest"]

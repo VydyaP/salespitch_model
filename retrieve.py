@@ -48,6 +48,7 @@ import datetime as dt
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import anthropic
@@ -67,9 +68,14 @@ MAX_TOKENS = 8000
 GEMINI_MODEL = "gemini-3.6-flash"
 GROQ_MODEL = "groq/compound-mini"
 TAVILY_EXTRACT_MODEL = "openai/gpt-oss-120b"  # same model analyze.py's Stage 2 uses
-TAVILY_EXTRACT_MAX_TOKENS = 3000  # explicit ceiling -- an earlier test without
-                                   # one got cut off mid-JSON on a content-heavy
-                                   # company (Snowman Logistics, 2026-08-19)
+# Explicit ceiling (an earlier test without one got cut off mid-JSON on a
+# content-heavy company, Snowman Logistics, 2026-08-19). gpt-oss-120b is a
+# reasoning model: its hidden reasoning tokens count against this cap too.
+# At 3000, 5 of the first 19 companies in finetune/collect.py hit the cap
+# (finish_reason "length") and returned truncated or empty JSON; 5000 leaves
+# room for reasoning while prompt (~2.4K tokens) + output stays under the
+# 8K TPM free-tier budget (rate_limiter.SHARED_GPT_OSS_TPM).
+TAVILY_EXTRACT_MAX_TOKENS = 5000
 
 # Hard, code-enforced daily ceiling for Gemini's grounded (Google Search)
 # calls -- independent of whatever Google's own billing allows. Unlike
@@ -265,20 +271,11 @@ def call_groq_search_multi(base_prompt: str, company: str) -> dict:
     return merge_angle_results(company, results)
 
 
-def call_tavily_search_multi(company: str) -> dict | None:
-    """Own the retrieval layer: 3 angled Tavily searches (no LLM involved,
-    pure search), then ONE extraction call over the combined raw results.
-    Chosen over groq/compound-mini as the default 2026-08-20 after a
-    15-company side-by-side: Tavily won on fact count (9/15) and, more
-    importantly, reliability -- zero failures across the last 10 companies
-    tested, vs. frequent Groq rate-limit/malformed-JSON errors. Returns
-    None if Tavily finds nothing or the extraction call fails outright --
-    a JSON parse failure is caught and reported, not raised, matching
-    call_groq_search_multi's contract."""
-    from groq import Groq
+def tavily_search(company: str) -> list[dict]:
+    """Stage 1a, no LLM: the 3 angled Tavily searches. Returns the combined
+    results (angle, title, url, content truncated to 500 chars) -- exactly
+    what the extraction prompt is built from."""
     from tavily import TavilyClient
-
-    import rate_limiter
 
     tavily = TavilyClient()  # reads TAVILY_API_KEY from env automatically
     all_results = []
@@ -298,41 +295,76 @@ def call_tavily_search_multi(company: str) -> dict | None:
                 "content": r.get("content", "")[:500],
             })
         print(f"  [tavily:{label}] {len(angle_results)} results")
+    return all_results
 
-    if not all_results:
-        return None
 
+def build_tavily_extraction_prompt(company: str, results: list[dict]) -> str:
+    """Stage 1b input: the extraction prompt for a set of Tavily results."""
     results_block = "\n\n".join(
-        f"[{r['angle']}] {r['title']}\nURL: {r['url']}\n{r['content']}" for r in all_results
+        f"[{r['angle']}] {r['title']}\nURL: {r['url']}\n{r['content']}" for r in results
     )
     template = load_prompt_template(TAVILY_EXTRACT_PROMPT_PATH)
-    extraction_prompt = template.replace("{company}", company).replace("{results_block}", results_block)
+    return template.replace("{company}", company).replace("{results_block}", results_block)
+
+
+def call_tavily_extraction(prompt: str, timings: dict | None = None):
+    """Stage 1b: one gpt-oss-120b extraction call on Groq, paced by the shared
+    TPM limiter. Returns the raw Groq response, or None if the call failed.
+    If `timings` is given, timings["api_seconds"] is set to the API call's own
+    duration (excluding any rate-limiter wait)."""
+    from groq import Groq
+
+    import rate_limiter
 
     # Shared with analyze.py's Stage 2 calls and groq/compound-mini's
     # internal usage -- see rate_limiter.SHARED_GPT_OSS_TPM for why.
     rate_limiter.wait_for_tpm_budget(
-        rate_limiter.SHARED_GPT_OSS_KEY, extraction_prompt, rate_limiter.SHARED_GPT_OSS_TPM
+        rate_limiter.SHARED_GPT_OSS_KEY, prompt, rate_limiter.SHARED_GPT_OSS_TPM
     )
     client = Groq()
+    start = time.perf_counter()
     try:
         response = client.chat.completions.create(
-            messages=[{"role": "user", "content": extraction_prompt}],
+            messages=[{"role": "user", "content": prompt}],
             model=TAVILY_EXTRACT_MODEL,
             max_tokens=TAVILY_EXTRACT_MAX_TOKENS,
         )
     except Exception as e:
         print(f"  [extraction] call failed: {e}")
         return None
+    if timings is not None:
+        timings["api_seconds"] = round(time.perf_counter() - start, 2)
     if response.usage:
         rate_limiter.record_actual_usage(rate_limiter.SHARED_GPT_OSS_KEY, response.usage.total_tokens)
+    return response
 
-    raw_text = (response.choices[0].message.content or "").strip()
-    cleaned = strip_markdown_fences(raw_text)
+
+def parse_extraction(raw_text: str) -> dict | None:
+    """Strip fences and parse; None (with a printed reason) if not valid JSON."""
     try:
-        return json.loads(cleaned)
+        return json.loads(strip_markdown_fences(raw_text))
     except json.JSONDecodeError as e:
         print(f"  [extraction] failed to parse JSON: {e}")
         return None
+
+
+def call_tavily_search_multi(company: str) -> dict | None:
+    """Own the retrieval layer: 3 angled Tavily searches (no LLM involved,
+    pure search), then ONE extraction call over the combined raw results.
+    Chosen over groq/compound-mini as the default 2026-08-20 after a
+    15-company side-by-side: Tavily won on fact count (9/15) and, more
+    importantly, reliability -- zero failures across the last 10 companies
+    tested, vs. frequent Groq rate-limit/malformed-JSON errors. Returns
+    None if Tavily finds nothing or the extraction call fails outright --
+    a JSON parse failure is caught and reported, not raised, matching
+    call_groq_search_multi's contract."""
+    all_results = tavily_search(company)
+    if not all_results:
+        return None
+    response = call_tavily_extraction(build_tavily_extraction_prompt(company, all_results))
+    if response is None:
+        return None
+    return parse_extraction((response.choices[0].message.content or "").strip())
 
 
 def main() -> None:
