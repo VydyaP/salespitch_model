@@ -19,14 +19,20 @@ not a ceiling -- a human still makes the real call.
 """
 
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 
+import telemetry
+
 ROOT = Path(__file__).resolve().parent
-RAW_DATA_DIR = ROOT / "raw_data"
-ANALYSIS_DIR = ROOT / "analysis"
-VERIFICATION_DIR = ROOT / "verification"
+# PROSPECT_DATA_DIR: see retrieve.py.
+DATA_ROOT = Path(os.environ.get("PROSPECT_DATA_DIR", ROOT))
+RAW_DATA_DIR = DATA_ROOT / "raw_data"
+ANALYSIS_DIR = DATA_ROOT / "analysis"
+VERIFICATION_DIR = DATA_ROOT / "verification"
 
 VERIFIED_THRESHOLD = 0.5
 WEAK_THRESHOLD = 0.3
@@ -183,9 +189,11 @@ def main() -> None:
     raw = json.loads(raw_path.read_text(encoding="utf-8"))
     analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
 
+    start = time.perf_counter()
     verification = verify_company(raw, analysis)
     if semantic:
         add_semantic_results(verification, raw, analysis)
+    telemetry.record("verify", company, time.perf_counter() - start)
     print_report(verification)
 
     VERIFICATION_DIR.mkdir(parents=True, exist_ok=True)

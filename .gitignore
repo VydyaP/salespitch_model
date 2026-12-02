@@ -11,3 +11,4 @@ rate_limit_state.json
 eval/gold/.source_cache/
 finetune/logs/
 finetune/results/lora_adapter.zip
+logs/

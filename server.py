@@ -50,17 +50,29 @@ static-only build (build_site.py) can't provide:
       Same shape, single company. 404 if raw_data/analysis aren't both
       on disk yet for that slug.
 
+  GET /api/companies/<slug>/history
+      Every research run for the company, newest first (Postgres keeps
+      them all; the JSON fallback only knows the current one).
+
+  GET /api/health
+      {"ok": true, "store": "<which storage backend is active>"}
+
+Storage (storage.py): with DATABASE_URL set and reachable, companies are
+read from Postgres and each finished scan is recorded there as a new,
+never-overwritten row, with an audit log of research/save/discard actions.
+Without it, everything reads the JSON files as before.
+
 Nothing is published to the site/corpus index until a human clicks Save
 on the preview page -- research alone never auto-publishes. The 22
 companies already in the corpus are untouched by any of this.
 
 Run: python server.py   (reads GROQ_API_KEY from .env -- see .env.example)
-Then open http://localhost:5000
+Then open http://localhost:5000  (HOST / PORT env vars override 127.0.0.1:5000)
 Needs: pip install flask python-dotenv
 """
 
-import datetime as dt
 import json
+import os
 import subprocess
 import sys
 import urllib.error
@@ -71,6 +83,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, Response, request, send_from_directory, stream_with_context
 
+import storage
 from html_report import render_report_html
 
 load_dotenv()
@@ -97,6 +110,7 @@ SCOPE_KEYWORDS = [
 ]
 
 app = Flask(__name__, static_folder=str(SITE_DIR), static_url_path="")
+STORE = storage.get_store()
 
 
 def in_scope(raw_data: dict) -> bool:
@@ -211,6 +225,7 @@ def finish_scan(company: str, slug: str, force: bool = False):
     yield sse("verifying")
     run_stage(["verify.py", company])  # informational only; never blocks review
 
+    STORE.record_scan(slug, is_rescan=force)  # history row (Postgres) or audit line (JSON)
     yield sse("ready_for_review", slug=slug)
 
 
@@ -322,6 +337,7 @@ def api_save():
     if not slug or not raw_path.exists() or not analysis_path.exists():
         return {"ok": False, "error": "Nothing to save for that slug."}, 404
     run_stage(["build_site.py"])
+    STORE.record_action(slug, "save")
     return {"ok": True, "slug": slug}
 
 
@@ -330,6 +346,7 @@ def api_discard():
     slug = request.args.get("slug", "").strip()
     if not slug:
         return {"ok": False, "error": "No slug given."}, 400
+    STORE.discard(slug)
     for directory in (RAW_DATA_DIR, ANALYSIS_DIR, ROOT / "verification"):
         path = directory / f"{slug}.json"
         if path.exists():
@@ -338,34 +355,26 @@ def api_discard():
 
 
 def load_company_json(slug: str) -> dict | None:
-    """Read raw_data + analysis for one slug and shape it to match
-    frontend/src/data/companies.ts's Company type. Returns None if either
-    file is missing. `country` and `scanned_at` don't exist in our real
+    """Read raw_data + analysis for one slug (from the active store) and
+    shape it to match frontend/src/data/companies.ts's Company type.
+    Returns None if either is missing. `country` doesn't exist in our real
     schema -- derived here rather than faked in the frontend."""
-    raw_path = RAW_DATA_DIR / f"{slug}.json"
-    analysis_path = ANALYSIS_DIR / f"{slug}.json"
-    if not raw_path.exists() or not analysis_path.exists():
+    current = STORE.current(slug)
+    if current is None:
         return None
-
-    raw = json.loads(raw_path.read_text(encoding="utf-8"))
-    analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+    raw, analysis = current["raw"], current["analysis"]
     hq = raw.get("hq", "")
     country = hq.split(",")[-1].strip() if hq else "Unknown"
-    # Full timestamp (not just date) so the frontend can show exactly when a
-    # research or re-research last completed -- raw_path's mtime updates
-    # automatically whenever retrieve.py rewrites it.
-    scanned_at = dt.datetime.fromtimestamp(raw_path.stat().st_mtime).isoformat()
+    # Full timestamp so the frontend can show exactly when a research or
+    # re-research last completed.
+    scanned_at = current["scanned_at"]
 
-    # verify.py's per-gap VERIFIED/WEAK/UNVERIFIED result was previously
-    # computed and written to disk but never read by anything -- surfaced
-    # here by matching gap title, same string-match approach the frontend
-    # already uses to link a gap back to its source fact.
+    # verify.py's per-gap VERIFIED/WEAK/UNVERIFIED result, matched by gap
+    # title -- the same string-match approach the frontend already uses to
+    # link a gap back to its source fact.
     verify_by_title: dict[str, dict] = {}
-    verification_path = VERIFICATION_DIR / f"{slug}.json"
-    if verification_path.exists():
-        verification = json.loads(verification_path.read_text(encoding="utf-8"))
-        for result in verification.get("results", []):
-            verify_by_title[result.get("title", "")] = result
+    for result in (current["verification"] or {}).get("results", []):
+        verify_by_title[result.get("title", "")] = result
 
     gaps = [
         {**gap, "verification_status": verify_by_title.get(gap.get("title", ""), {}).get("status")}
@@ -397,8 +406,8 @@ def load_company_json(slug: str) -> dict | None:
 @app.route("/api/companies")
 def api_companies():
     companies = []
-    for raw_path in sorted(RAW_DATA_DIR.glob("*.json")):
-        company = load_company_json(raw_path.stem)
+    for slug in STORE.list_slugs():
+        company = load_company_json(slug)
         if company is not None:
             companies.append(company)
     return {"companies": companies}
@@ -410,6 +419,16 @@ def api_company(slug):
     if company is None:
         return {"error": "Not found"}, 404
     return company
+
+
+@app.route("/api/companies/<slug>/history")
+def api_company_history(slug):
+    return {"slug": slug, "store": STORE.name, "scans": STORE.history(slug)}
+
+
+@app.route("/api/health")
+def api_health():
+    return {"ok": True, "store": STORE.name}
 
 
 @app.after_request
@@ -425,5 +444,6 @@ def add_cors_headers(response):
 
 
 if __name__ == "__main__":
-    print("Prospect Scan server running at http://localhost:5000")
-    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
+    host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "5000"))
+    print(f"Prospect Scan server running at http://localhost:{port} (storage: {STORE.name})")
+    app.run(host=host, port=port, debug=False, threaded=True)

@@ -1,0 +1,46 @@
+# Prospect Scan: web app + Postgres.
+#   docker compose up --build      -> http://localhost:8000
+# (host port 8000 because macOS AirPlay Receiver holds 5000; APP_PORT overrides)
+# API keys come from .env (copy .env.example). Without keys the app still
+# serves the existing companies; only new research needs them.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: prospect_scan
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres  # local-only database, not exposed outside the compose network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro  # applied on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d prospect_scan"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/prospect_scan
+    ports:
+      - "${APP_PORT:-8000}:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # The pipeline's files stay on the host, so research done in the
+      # container is visible to the CLI and vice versa.
+      - ./raw_data:/app/raw_data
+      - ./analysis:/app/analysis
+      - ./verification:/app/verification
+      - ./site:/app/site
+      - ./logs:/app/logs
+    # Import the existing JSON corpus into an empty database, then serve.
+    command: sh -c "python db/migrate_json_to_pg.py --if-empty && python server.py"
+
+volumes:
+  pgdata:

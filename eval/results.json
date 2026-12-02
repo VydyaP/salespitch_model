@@ -147,9 +147,83 @@
     "snippet_word_coverage_ge_0.8": 102
   },
   "telemetry": {
-    "tokens_per_stage": null,
-    "latency_per_stage": null,
-    "reason": "not logged: raw_data/analysis JSON files carry no token or timing fields (logging is added in Phase 5)"
+    "source": "eval/telemetry/sample.jsonl",
+    "prices": {
+      "openai/gpt-oss-120b": [
+        0.15,
+        0.6
+      ],
+      "tavily:search": 0.008
+    },
+    "records": 25,
+    "companies": 5,
+    "stages": {
+      "analyze": {
+        "runs": 5,
+        "ok": 5,
+        "median_seconds": 2.741,
+        "median_wait_seconds": 42.948,
+        "median_total_tokens": 3211,
+        "median_prompt_tokens": 1936,
+        "median_completion_tokens": 1135,
+        "median_est_cost_usd": 0.000967,
+        "total_tokens": 16494,
+        "total_search_credits": 0
+      },
+      "pipeline.total": {
+        "runs": 5,
+        "ok": 5,
+        "median_seconds": 62.406,
+        "median_wait_seconds": null,
+        "median_total_tokens": null,
+        "median_prompt_tokens": null,
+        "median_completion_tokens": null,
+        "median_est_cost_usd": 0.0,
+        "total_tokens": 0,
+        "total_search_credits": 0
+      },
+      "retrieve.extract": {
+        "runs": 5,
+        "ok": 5,
+        "median_seconds": 7.96,
+        "median_wait_seconds": 0.02,
+        "median_total_tokens": 5513,
+        "median_prompt_tokens": 2387,
+        "median_completion_tokens": 3126,
+        "median_est_cost_usd": 0.002234,
+        "total_tokens": 28320,
+        "total_search_credits": 0
+      },
+      "retrieve.search": {
+        "runs": 5,
+        "ok": 5,
+        "median_seconds": 5.874,
+        "median_wait_seconds": null,
+        "median_total_tokens": null,
+        "median_prompt_tokens": null,
+        "median_completion_tokens": null,
+        "median_est_cost_usd": 0.024,
+        "total_tokens": 0,
+        "total_search_credits": 15
+      },
+      "verify": {
+        "runs": 5,
+        "ok": 5,
+        "median_seconds": 0.0,
+        "median_wait_seconds": null,
+        "median_total_tokens": null,
+        "median_prompt_tokens": null,
+        "median_completion_tokens": null,
+        "median_est_cost_usd": 0.0,
+        "total_tokens": 0,
+        "total_search_credits": 0
+      }
+    },
+    "per_company_median": {
+      "seconds": 62.406,
+      "total_tokens": 9278,
+      "est_cost_usd": 0.02751
+    }
   },
   "verifier_comparison": {
     "gap_level": {

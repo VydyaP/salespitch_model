@@ -46,6 +46,7 @@ from https://tavily.com, 1,000 search credits/month, no card required).
 
 import datetime as dt
 import json
+import os
 import re
 import sys
 import time
@@ -54,12 +55,17 @@ from pathlib import Path
 import anthropic
 from dotenv import load_dotenv
 
+import telemetry
+
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parent
 PROMPT_PATH = ROOT / "prompts" / "retrieve_v1.md"
 TAVILY_EXTRACT_PROMPT_PATH = ROOT / "prompts" / "retrieve_tavily_extract_v1.md"
-RAW_DATA_DIR = ROOT / "raw_data"
+# PROSPECT_DATA_DIR relocates raw_data/analysis/verification (used by
+# eval/telemetry_sample.py so a measurement run never touches the corpus).
+DATA_ROOT = Path(os.environ.get("PROSPECT_DATA_DIR", ROOT))
+RAW_DATA_DIR = DATA_ROOT / "raw_data"
 RATE_LIMIT_STATE_PATH = ROOT / "rate_limit_state.json"
 
 MODEL = "claude-opus-5"
@@ -279,6 +285,8 @@ def tavily_search(company: str) -> list[dict]:
 
     tavily = TavilyClient()  # reads TAVILY_API_KEY from env automatically
     all_results = []
+    credits = 0
+    start = time.perf_counter()
     for label, query_template in TAVILY_SEARCH_ANGLES:
         query = query_template.format(company=company)
         try:
@@ -286,6 +294,7 @@ def tavily_search(company: str) -> list[dict]:
         except Exception as e:
             print(f"  [tavily:{label}] search failed: {e}")
             continue
+        credits += 1  # a basic search costs 1 credit
         angle_results = resp.get("results", [])
         for r in angle_results:
             all_results.append({
@@ -295,6 +304,8 @@ def tavily_search(company: str) -> list[dict]:
                 "content": r.get("content", "")[:500],
             })
         print(f"  [tavily:{label}] {len(angle_results)} results")
+    telemetry.record("retrieve.search", company, time.perf_counter() - start, model="tavily:search",
+                     search_credits=credits, ok=bool(all_results))
     return all_results
 
 
@@ -311,18 +322,22 @@ def call_tavily_extraction(prompt: str, timings: dict | None = None):
     """Stage 1b: one gpt-oss-120b extraction call on Groq, paced by the shared
     TPM limiter. Returns the raw Groq response, or None if the call failed.
     If `timings` is given, timings["api_seconds"] is set to the API call's own
-    duration (excluding any rate-limiter wait)."""
+    duration (excluding any rate-limiter wait) and timings["wait_seconds"] to
+    the time spent waiting for the limiter."""
     from groq import Groq
 
     import rate_limiter
 
     # Shared with analyze.py's Stage 2 calls and groq/compound-mini's
     # internal usage -- see rate_limiter.SHARED_GPT_OSS_TPM for why.
+    wait_start = time.perf_counter()
     rate_limiter.wait_for_tpm_budget(
         rate_limiter.SHARED_GPT_OSS_KEY, prompt, rate_limiter.SHARED_GPT_OSS_TPM
     )
     client = Groq()
     start = time.perf_counter()
+    if timings is not None:
+        timings["wait_seconds"] = round(start - wait_start, 2)
     try:
         response = client.chat.completions.create(
             messages=[{"role": "user", "content": prompt}],
@@ -331,6 +346,8 @@ def call_tavily_extraction(prompt: str, timings: dict | None = None):
         )
     except Exception as e:
         print(f"  [extraction] call failed: {e}")
+        if timings is not None:
+            timings["api_seconds"] = round(time.perf_counter() - start, 2)
         return None
     if timings is not None:
         timings["api_seconds"] = round(time.perf_counter() - start, 2)
@@ -361,10 +378,13 @@ def call_tavily_search_multi(company: str) -> dict | None:
     all_results = tavily_search(company)
     if not all_results:
         return None
-    response = call_tavily_extraction(build_tavily_extraction_prompt(company, all_results))
-    if response is None:
-        return None
-    return parse_extraction((response.choices[0].message.content or "").strip())
+    timings: dict = {}
+    response = call_tavily_extraction(build_tavily_extraction_prompt(company, all_results), timings)
+    data = None if response is None else parse_extraction((response.choices[0].message.content or "").strip())
+    telemetry.record("retrieve.extract", company, timings.get("api_seconds", 0.0), model=TAVILY_EXTRACT_MODEL,
+                     usage=getattr(response, "usage", None), wait_seconds=timings.get("wait_seconds"),
+                     ok=data is not None)
+    return data
 
 
 def main() -> None:
